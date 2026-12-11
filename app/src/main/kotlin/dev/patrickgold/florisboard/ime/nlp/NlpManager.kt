@@ -235,8 +235,9 @@ class NlpManager(context: Context) {
                 }
                 else -> emptyList()
             }
+            val emojiPrefix = prefs.emoji.suggestionType.get().prefix
             val suggestions = when {
-                emojiSuggestions.isNotEmpty() && prefs.emoji.suggestionType.get().prefix.isNotEmpty() -> {
+                emojiSuggestions.isNotEmpty() && emojiPrefix.isNotEmpty() -> {
                     emptyList()
                 }
                 else -> {
@@ -249,12 +250,20 @@ class NlpManager(context: Context) {
                     )
                 }
             }
+            val merged = when {
+                emojiPrefix.isNotEmpty() && emojiSuggestions.isNotEmpty() -> emojiSuggestions
+                suggestions.isNotEmpty() && emojiSuggestions.isNotEmpty() -> {
+                    suggestions.take(2) +
+                        emojiSuggestions.take(1) +
+                        suggestions.drop(2).take(4) +
+                        emojiSuggestions.drop(1).take(1)
+                }
+                suggestions.isNotEmpty() -> suggestions
+                else -> emojiSuggestions
+            }
             internalSuggestionsGuard.withLock {
                 if (internalSuggestions.first < reqTime) {
-                    internalSuggestions = reqTime to buildList {
-                        addAll(emojiSuggestions)
-                        addAll(suggestions)
-                    }
+                    internalSuggestions = reqTime to merged
                 }
             }
         }

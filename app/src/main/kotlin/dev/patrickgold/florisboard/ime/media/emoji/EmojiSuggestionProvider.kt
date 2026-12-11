@@ -1,5 +1,5 @@
 /*
- * Copyright (C) 2024-2025 The FlorisBoard Contributors
+ * Copyright (C) 2024-2026 The FlorisBoard Contributors
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -27,28 +27,22 @@ import io.github.reactivecircus.cache4k.Cache
 import org.k3lp.runtime.K3Content
 
 /**
- * Provides emoji suggestions within a text input context.
- *
- * This class handles the following tasks:
- * - Initializes and maintains a list of supported emojis.
- * - Generates and returns emoji suggestions based on user input and preferences.
- *
- * @param context The application context.
+ * Provides bilingual ES/EN emoji suggestions within a text input context.
  */
 class EmojiSuggestionProvider(private val context: Context) : SuggestionProvider {
     override val providerId = "org.florisboard.nlp.providers.emoji"
 
     private val prefs by FlorisPreferenceStore
-    private val lettersRegex = "^[A-Za-z]*$".toRegex()
+    private val lettersRegex = Regex("^[\\p{L}]+$")
 
-    private val cachedEmojiMappings = Cache.Builder<FlorisLocale, EmojiDataBySkinTone>().build()
+    private val cachedEmojiMappings = Cache.Builder<String, EmojiDataBySkinTone>().build()
 
     override suspend fun create() {
     }
 
     override suspend fun preload(subtype: Subtype) {
-        subtype.locales().forEach { locale ->
-            cachedEmojiMappings.get(locale) {
+        activeLocalesFor(subtype).forEach { locale ->
+            cachedEmojiMappings.get(locale.languageTag()) {
                 EmojiData.get(context, locale).bySkinTone
             }
         }
@@ -63,11 +57,24 @@ class EmojiSuggestionProvider(private val context: Context) : SuggestionProvider
     ): List<SuggestionCandidate> {
         val preferredSkinTone = prefs.emoji.preferredSkinTone.get()
         val showName = prefs.emoji.suggestionCandidateShowName.get()
-        val query = content.compositionText?.let { validateInputQuery(it) } ?: return emptyList()
-        val emojis = cachedEmojiMappings.get(subtype.primaryLocale)?.get(preferredSkinTone) ?: emptyList()
-        return emojis.searchByInput(
+        val rawToken = extractQueryToken(content) ?: return emptyList()
+        val query = validateInputQuery(rawToken) ?: return emptyList()
+        val prefix = prefs.emoji.suggestionType.get().prefix
+
+        val locales = activeLocalesFor(subtype)
+        val combinedEmojis = buildList {
+            for (locale in locales) {
+                val byTone = cachedEmojiMappings.get(locale.languageTag()) {
+                    EmojiData.get(context, locale).bySkinTone
+                }
+                addAll(byTone[preferredSkinTone].orEmpty())
+            }
+        }
+
+        return combinedEmojis.searchByInput(
             query = query,
             limit = maxCandidateCount.toLong(),
+            exactOrPrefixOnly = prefix.isEmpty(),
             transform = { emoji ->
                 EmojiSuggestionCandidate(
                     emoji = emoji,
@@ -100,12 +107,34 @@ class EmojiSuggestionProvider(private val context: Context) : SuggestionProvider
         cachedEmojiMappings.invalidateAll()
     }
 
-    /**
-     * Validates the user input query for emoji suggestions.
-     */
+    private fun activeLocalesFor(subtype: Subtype): List<FlorisLocale> {
+        return (subtype.locales() + listOf(FlorisLocale.from("es"), FlorisLocale.ENGLISH))
+            .distinctBy { it.languageTag().lowercase() }
+    }
+
+    private fun extractQueryToken(content: K3Content): String? {
+        content.compositionText?.toString()?.takeIf { it.isNotBlank() }?.let { return it }
+        val textBefore = content.surroundingText.textBefore
+        if (textBefore.isEmpty()) return null
+        var start = textBefore.length
+        while (start > 0) {
+            val ch = textBefore[start - 1]
+            if (ch.isLetter() || ch == ':') {
+                start--
+            } else {
+                break
+            }
+        }
+        return if (start < textBefore.length) textBefore.substring(start) else null
+    }
+
     private fun validateInputQuery(composingText: CharSequence): String? {
         val prefix = prefs.emoji.suggestionType.get().prefix
-        val queryMinLength = prefs.emoji.suggestionQueryMinLength.get() + prefix.length
+        val queryMinLength = if (prefix.isEmpty()) {
+            prefs.emoji.suggestionQueryMinLength.get().coerceAtLeast(3)
+        } else {
+            prefs.emoji.suggestionQueryMinLength.get() + prefix.length
+        }
         if (prefix.isNotEmpty() && !composingText.startsWith(prefix)) {
             return null
         }

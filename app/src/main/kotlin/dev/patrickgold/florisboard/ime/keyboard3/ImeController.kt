@@ -45,6 +45,7 @@ import dev.patrickgold.florisboard.ime.keyboard3.touch.TouchModelOptions
 import dev.patrickgold.florisboard.ime.media.emoji.EmojiSuggestionType
 import dev.patrickgold.florisboard.ime.nlp.BreakIterators
 import dev.patrickgold.florisboard.ime.nlp.ClipboardSuggestionCandidate
+import dev.patrickgold.florisboard.ime.nlp.EmojiSuggestionCandidate
 import dev.patrickgold.florisboard.ime.nlp.SuggestionCandidate
 import dev.patrickgold.florisboard.ime.text.key.KeyVariation
 import dev.patrickgold.florisboard.lib.FlorisLocale
@@ -698,19 +699,24 @@ class ImeController(
             val appendSpace = textAfter.isEmpty() || !textAfter[0].isWhitespace()
             val insertion = if (appendSpace) "$text " else text
 
-            val composingLen = content.composition?.let { it.max - it.min }?.takeIf { it > 0 }
-                ?: run {
-                    var start = textBefore.length
-                    while (start > 0) {
-                        val ch = textBefore[start - 1]
-                        if (ch.isLetterOrDigit() || ch == '\'' || ch == '@' || ch == '-' || ch == '_' || ch == ':') {
-                            start--
-                        } else {
-                            break
-                        }
-                    }
-                    textBefore.length - start
+            var tokenStart = textBefore.length
+            while (tokenStart > 0) {
+                val ch = textBefore[tokenStart - 1]
+                if (ch.isLetterOrDigit() || ch == '\'' || ch == '@' || ch == '-' || ch == '_' || ch == ':') {
+                    tokenStart--
+                } else {
+                    break
                 }
+            }
+            val trailingToken = textBefore.substring(tokenStart)
+            if (candidate is EmojiSuggestionCandidate && !trailingToken.startsWith(':')) {
+                val leadingSpace = if (textBefore.isNotEmpty() && !textBefore.last().isWhitespace()) " " else ""
+                emitText("$leadingSpace$insertion".asK3String())
+                return true
+            }
+
+            val composingLen = content.composition?.let { it.max - it.min }?.takeIf { it > 0 }
+                ?: (textBefore.length - tokenStart)
 
             if (composingLen > 0 && content.selection.isCollapsed()) {
                 val replaceStart = (content.selection.start - composingLen).coerceAtLeast(0)

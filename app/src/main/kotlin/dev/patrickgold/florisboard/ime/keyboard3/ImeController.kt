@@ -436,6 +436,8 @@ class ImeController(
                 ImeActions.ToggleResizeMode -> windowController?.editor?.toggleEnabled()
                 ImeActions.CompactLayoutToLeft -> windowController?.actions?.compactLayoutToLeft()
                 ImeActions.CompactLayoutToRight -> windowController?.actions?.compactLayoutToRight()
+                ImeActions.SplitLayout -> windowController?.actions?.splitLayout()
+                ImeActions.MergeLayout -> windowController?.actions?.mergeLayout()
                 ImeActions.ExternalVoiceInput -> FlorisImeService.switchToVoiceInputMethod()
                 else -> super.emitDescriptor(descriptor)
             }

@@ -1,5 +1,5 @@
 /*
- * Copyright (C) 2022-2025 The FlorisBoard Contributors
+ * Copyright (C) 2022-2026 The FlorisBoard Contributors
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -17,6 +17,7 @@
 package dev.patrickgold.florisboard.ime.nlp.latin
 
 import android.content.Context
+import dev.patrickgold.florisboard.FlorisApplication
 import dev.patrickgold.florisboard.app.FlorisPreferenceStore
 import dev.patrickgold.florisboard.appContext
 import dev.patrickgold.florisboard.ime.core.Subtype
@@ -26,8 +27,10 @@ import dev.patrickgold.florisboard.ime.nlp.SpellingResult
 import dev.patrickgold.florisboard.ime.nlp.SuggestionCandidate
 import dev.patrickgold.florisboard.ime.nlp.SuggestionProvider
 import dev.patrickgold.florisboard.ime.nlp.WordSuggestionCandidate
+import dev.patrickgold.florisboard.lib.FlorisLocale
 import dev.patrickgold.florisboard.lib.devtools.flogDebug
 import dev.patrickgold.florisboard.lib.devtools.flogError
+import dev.patrickgold.florisboard.subtypeManager
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.builtins.MapSerializer
@@ -42,29 +45,39 @@ class LatinLanguageProvider(context: Context) : SpellingProvider, SuggestionProv
         // Default user ID used for all subtypes, unless otherwise specified.
         // See `ime/core/Subtype.kt` Line 210 and 211 for the default usage
         const val ProviderId = "org.florisboard.nlp.providers.latin"
+
+        private val BUNDLED_DICTIONARIES = mapOf(
+            "en" to "ime/dict/data.json",
+            "es" to "ime/dict/es.json",
+        )
     }
 
     private val appContext by context.appContext()
     private val prefs by FlorisPreferenceStore
+    private val subtypeManager by context.subtypeManager()
     private val engine = LatinNlpEngine()
-    private val loadGuard = guardedByLock { false }
+    private val loadGuard = guardedByLock { mutableSetOf<String>() }
     private val wordDataSerializer = MapSerializer(String.serializer(), Int.serializer())
 
     override val providerId = ProviderId
 
     override suspend fun create() {
-        // Engine is lightweight; dictionary data is loaded in preload()
+        // Engine is lightweight; dictionaries are loaded in preload()
     }
 
     override suspend fun preload(subtype: Subtype) = withContext(Dispatchers.IO) {
+        val languagesToLoad = resolveActiveLanguages(subtype)
         loadGuard.withLock { loaded ->
-            if (!loaded && !engine.isLoaded) {
+            for (lang in languagesToLoad) {
+                if (lang in loaded || engine.isLanguageLoaded(lang)) continue
+                val assetPath = BUNDLED_DICTIONARIES[lang] ?: continue
                 runCatching {
-                    val rawData = appContext.assets.readText("ime/dict/data.json")
+                    val rawData = appContext.assets.readText(assetPath)
                     val jsonData = Json.decodeFromString(wordDataSerializer, rawData)
-                    engine.loadDictionary(jsonData)
+                    engine.loadDictionary(lang, jsonData)
+                    loaded.add(lang)
                 }.onFailure { err ->
-                    flogError { "Failed to preload Latin dictionary: $err" }
+                    flogError { "Failed to preload '$lang' dictionary ($assetPath): $err" }
                 }
             }
         }
@@ -79,12 +92,15 @@ class LatinLanguageProvider(context: Context) : SpellingProvider, SuggestionProv
         allowPossiblyOffensive: Boolean,
         isPrivateSession: Boolean,
     ): SpellingResult {
-        if (!engine.isLoaded) {
+        val activeLanguages = resolveActiveLanguages(subtype)
+        if (!engine.isLoaded || activeLanguages.any { it in BUNDLED_DICTIONARIES && !engine.isLanguageLoaded(it) }) {
             preload(subtype)
         }
         val inUserDict = runCatching {
             if (prefs.spelling.useUdmEntries.get()) {
-                DictionaryManager.default().spell(word, subtype.primaryLocale)
+                subtype.locales().any { loc ->
+                    DictionaryManager.default().spell(word, loc)
+                }
             } else {
                 false
             }
@@ -95,6 +111,7 @@ class LatinLanguageProvider(context: Context) : SpellingProvider, SuggestionProv
             maxSuggestionCount = maxSuggestionCount,
             isInUserDictionary = inUserDict,
             locale = subtype.primaryLocale.base,
+            activeLanguages = activeLanguages,
         )
         return if (outcome.isValid) {
             SpellingResult.validWord()
@@ -113,15 +130,19 @@ class LatinLanguageProvider(context: Context) : SpellingProvider, SuggestionProv
         allowPossiblyOffensive: Boolean,
         isPrivateSession: Boolean,
     ): List<SuggestionCandidate> {
-        if (!engine.isLoaded) {
+        val activeLanguages = resolveActiveLanguages(subtype)
+        if (!engine.isLoaded || activeLanguages.any { it in BUNDLED_DICTIONARIES && !engine.isLanguageLoaded(it) }) {
             preload(subtype)
         }
         val query = extractActiveWord(content)
         if (query.isBlank()) return emptyList()
 
+        val precedingWords = extractPrecedingWords(content, query)
         val userDictMatches = runCatching {
-            DictionaryManager.default()
-                .queryUserDictionary(query, subtype.primaryLocale)
+            val dm = DictionaryManager.default()
+            subtype.locales()
+                .flatMap { loc -> dm.queryUserDictionary(query, loc) }
+                .distinctBy { it.text.toString() }
                 .map { it.text.toString() to it.confidence }
         }.getOrDefault(emptyList())
 
@@ -131,6 +152,8 @@ class LatinLanguageProvider(context: Context) : SpellingProvider, SuggestionProv
             userDictionaryWords = userDictMatches,
             autocorrectEnabled = true,
             locale = subtype.primaryLocale.base,
+            activeLanguages = activeLanguages,
+            precedingWords = precedingWords,
         )
         return scored.map { item ->
             WordSuggestionCandidate(
@@ -145,7 +168,10 @@ class LatinLanguageProvider(context: Context) : SpellingProvider, SuggestionProv
 
     override suspend fun notifySuggestionAccepted(subtype: Subtype, candidate: SuggestionCandidate) {
         flogDebug { "Accepted candidate: $candidate" }
-        engine.recordAcceptedWord(candidate.text.toString(), isPrivateSession = false)
+        val isIncognito = runCatching {
+            FlorisApplication.getHack().imeController.snapshotState().flags.isIncognitoMode
+        }.getOrDefault(false)
+        engine.recordAcceptedWord(candidate.text.toString(), isPrivateSession = isIncognito)
     }
 
     override suspend fun notifySuggestionReverted(subtype: Subtype, candidate: SuggestionCandidate) {
@@ -158,21 +184,30 @@ class LatinLanguageProvider(context: Context) : SpellingProvider, SuggestionProv
     }
 
     override suspend fun getListOfWords(subtype: Subtype): List<String> {
+        val activeLanguages = resolveActiveLanguages(subtype)
         if (!engine.isLoaded) {
             preload(subtype)
         }
-        return engine.getWords()
+        return engine.getWords(activeLanguages)
     }
 
     override suspend fun getFrequencyForWord(subtype: Subtype, word: String): Double {
+        val activeLanguages = resolveActiveLanguages(subtype)
         if (!engine.isLoaded) {
             preload(subtype)
         }
-        return engine.getFrequency(word)
+        return engine.getFrequency(word, activeLanguages)
     }
 
     override suspend fun destroy() {
         // Nothing to free explicitly; JVM GC handles in-memory maps
+    }
+
+    private fun resolveActiveLanguages(subtype: Subtype): List<String> {
+        val configuredLocales = runCatching { subtypeManager.subtypes.flatMap { it.locales() } }.getOrDefault(emptyList())
+        return (subtype.locales() + configuredLocales + listOf(FlorisLocale.ENGLISH, FlorisLocale.from("es", "ES")))
+            .map { it.language.lowercase() }
+            .distinct()
     }
 
     private fun extractActiveWord(content: K3Content): String {
@@ -195,5 +230,15 @@ class LatinLanguageProvider(context: Context) : SpellingProvider, SuggestionProv
             }
         }
         return if (start < before.length) before.substring(start) else ""
+    }
+
+    private fun extractPrecedingWords(content: K3Content, activeWord: String): List<String> {
+        val before = content.surroundingText.textBefore
+        if (before.length <= activeWord.length) return emptyList()
+        val prefix = before.substring(0, before.length - activeWord.length).trim()
+        if (prefix.isEmpty()) return emptyList()
+        return prefix.split(Regex("[^\\p{L}0-9']+"))
+            .filter { it.length >= 2 }
+            .takeLast(3)
     }
 }

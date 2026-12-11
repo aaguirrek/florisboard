@@ -16,6 +16,7 @@
 
 package dev.patrickgold.florisboard.ime.nlp.latin
 
+import java.text.Normalizer
 import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.min
@@ -40,58 +41,104 @@ data class SpellCheckOutcome(
 )
 
 /**
- * Fast, pure-Kotlin NLP engine supporting prefix completion, Damerau-Levenshtein typo correction,
- * spell checking, case preservation, user dictionary shortcuts, and privacy-respecting adaptive boosts.
+ * Fast, pure-Kotlin multilingual NLP engine supporting prefix completion, diacritic restoration,
+ * Damerau-Levenshtein typo correction, bilingual spell checking, case preservation,
+ * user dictionary shortcuts, context language affinity, and privacy-respecting adaptive boosts.
  */
 class LatinNlpEngine {
     private data class WordEntry(
         val word: String,
         val lower: String,
+        val folded: String,
         val freq: Int,
+        val lang: String,
     )
 
-    private var entriesByFirstChar: Map<Char, List<WordEntry>> = emptyMap()
-    private var entriesByLength: Map<Int, List<WordEntry>> = emptyMap()
-    private var exactLookup: Map<String, WordEntry> = emptyMap()
-    private var allWords: List<String> = emptyList()
+    private class LanguageIndex(
+        val lang: String,
+        val entriesByFirstChar: Map<Char, List<WordEntry>>,
+        val entriesByLength: Map<Int, List<WordEntry>>,
+        val exactLookup: Map<String, WordEntry>,
+        val foldedLookup: Map<String, List<WordEntry>>,
+        val allWords: List<String>,
+    )
 
+    private val languageIndices = LinkedHashMap<String, LanguageIndex>()
     private val learnedBoosts = mutableMapOf<String, Int>()
     private val blacklistedWords = mutableSetOf<String>()
 
     val isLoaded: Boolean
-        get() = exactLookup.isNotEmpty()
+        get() = languageIndices.isNotEmpty()
+
+    @Synchronized
+    fun isLanguageLoaded(langCode: String): Boolean {
+        return languageIndices.containsKey(normalizeLang(langCode))
+    }
 
     @Synchronized
     fun loadDictionary(wordFrequencies: Map<String, Int>) {
+        loadDictionary("en", wordFrequencies)
+    }
+
+    @Synchronized
+    fun loadDictionary(langCode: String, wordFrequencies: Map<String, Int>) {
         if (wordFrequencies.isEmpty()) return
+        val normalizedLang = normalizeLang(langCode)
         val entries = wordFrequencies.entries
             .asSequence()
             .filter { it.key.isNotBlank() }
             .map { (word, freq) ->
+                val lower = word.lowercase(Locale.ROOT)
                 WordEntry(
                     word = word,
-                    lower = word.lowercase(Locale.ROOT),
+                    lower = lower,
+                    folded = foldDiacritics(lower),
                     freq = freq.coerceIn(1, 255),
+                    lang = normalizedLang,
                 )
             }
             .sortedByDescending { it.freq }
             .toList()
 
-        exactLookup = entries.associateBy { it.lower }
-        entriesByFirstChar = entries.groupBy { it.lower.first() }
-        entriesByLength = entries.groupBy { it.lower.length }
-        allWords = entries.map { it.word }
+        val exact = entries.associateBy { it.lower }
+        val folded = entries.groupBy { it.folded }
+        val byFirstChar = entries.groupBy { it.folded.first() }
+        val byLength = entries.groupBy { it.folded.length }
+        val allWords = entries.map { it.word }
+
+        languageIndices[normalizedLang] = LanguageIndex(
+            lang = normalizedLang,
+            entriesByFirstChar = byFirstChar,
+            entriesByLength = byLength,
+            exactLookup = exact,
+            foldedLookup = folded,
+            allWords = allWords,
+        )
     }
 
     @Synchronized
-    fun getWords(): List<String> = allWords
+    fun getWords(activeLanguages: List<String> = emptyList()): List<String> {
+        val indices = resolveActiveIndices(activeLanguages)
+        if (indices.isEmpty()) return emptyList()
+        if (indices.size == 1) return indices.first().allWords
+        val merged = LinkedHashSet<String>()
+        for (idx in indices) {
+            merged.addAll(idx.allWords)
+        }
+        return merged.toList()
+    }
 
     @Synchronized
-    fun getFrequency(word: String): Double {
+    fun getFrequency(word: String, activeLanguages: List<String> = emptyList()): Double {
         val lower = word.lowercase(Locale.ROOT)
-        val base = exactLookup[lower]?.freq ?: 0
+        val indices = resolveActiveIndices(activeLanguages)
+        var maxBase = 0
+        for (idx in indices) {
+            val base = idx.exactLookup[lower]?.freq ?: 0
+            if (base > maxBase) maxBase = base
+        }
         val boost = learnedBoosts[lower] ?: 0
-        return ((base + boost).coerceAtMost(255)) / 255.0
+        return ((maxBase + boost).coerceAtMost(255)) / 255.0
     }
 
     @Synchronized
@@ -119,14 +166,27 @@ class LatinNlpEngine {
         userDictionaryWords: List<Pair<String, Double>> = emptyList(),
         autocorrectEnabled: Boolean = true,
         locale: Locale = Locale.ROOT,
+        activeLanguages: List<String> = emptyList(),
+        precedingWords: List<String> = emptyList(),
     ): List<ScoredWordSuggestion> {
         if (maxCandidateCount <= 0) return emptyList()
         val query = rawQuery.trim()
         if (query.isEmpty()) return emptyList()
 
+        val indices = resolveActiveIndices(activeLanguages)
+        val langBoosts = computeLanguageContextBoosts(indices, precedingWords)
+
         val lowerQuery = query.lowercase(Locale.ROOT)
+        val foldedQuery = foldDiacritics(lowerQuery)
         val caseStyle = detectCaseStyle(query)
         val scored = LinkedHashMap<String, ScoredCandidate>()
+
+        fun putOrUpgrade(candidate: ScoredCandidate) {
+            val prev = scored[candidate.lower]
+            if (prev == null || candidate.score > prev.score) {
+                scored[candidate.lower] = candidate
+            }
+        }
 
         // 1. User dictionary & text shortcuts get top priority
         for ((userWord, confidence) in userDictionaryWords) {
@@ -139,95 +199,141 @@ class LatinNlpEngine {
             } else {
                 applyCaseStyle(trimmed, caseStyle, locale)
             }
-            scored[lower] = ScoredCandidate(
-                word = formatted,
-                lower = lower,
-                score = 1.0 + confidence.coerceIn(0.0, 1.0) * 0.5,
-                editDistance = 0,
-                isExactMatch = lower == lowerQuery,
-                isUserDict = true,
-            )
-        }
-
-        // 2. Exact match in base dictionary
-        val exact = exactLookup[lowerQuery]
-        if (exact != null && exact.lower !in blacklistedWords && exact.lower !in scored) {
-            val freqScore = effectiveFreq(exact) / 255.0
-            scored[exact.lower] = ScoredCandidate(
-                word = applyCaseStyle(exact.word, caseStyle, locale),
-                lower = exact.lower,
-                score = 0.95 + freqScore * 0.25,
-                editDistance = 0,
-                isExactMatch = true,
-                isUserDict = false,
-            )
-        }
-
-        // 3. Prefix completions from first-char bucket
-        val firstChar = lowerQuery.first()
-        val bucket = entriesByFirstChar[firstChar].orEmpty()
-        var prefixFound = 0
-        for (entry in bucket) {
-            if (entry.lower in blacklistedWords || entry.lower in scored) continue
-            if (entry.lower.startsWith(lowerQuery)) {
-                val freqScore = effectiveFreq(entry) / 255.0
-                val lengthPenalty = (entry.lower.length - lowerQuery.length) * 0.015
-                val score = (0.72 + freqScore * 0.25 - lengthPenalty).coerceIn(0.1, 0.99)
-                scored[entry.lower] = ScoredCandidate(
-                    word = applyCaseStyle(entry.word, caseStyle, locale),
-                    lower = entry.lower,
-                    score = score,
+            putOrUpgrade(
+                ScoredCandidate(
+                    word = formatted,
+                    lower = lower,
+                    score = 1.05 + confidence.coerceIn(0.0, 1.0) * 0.5,
                     editDistance = 0,
-                    isExactMatch = false,
-                    isUserDict = false,
+                    isExactMatch = lower == lowerQuery,
+                    isDiacriticRestore = false,
+                    isUserDict = true,
                 )
-                prefixFound++
-                if (prefixFound >= maxCandidateCount * 3) break
+            )
+        }
+
+        var isExactKnownInAnyActive = scored.values.any { it.isUserDict && it.isExactMatch }
+
+        // 2. Exact match & diacritic restoration across active languages
+        for (idx in indices) {
+            val langBoost = langBoosts[idx.lang] ?: 0.0
+            val exact = idx.exactLookup[lowerQuery]
+            if (exact != null && exact.lower !in blacklistedWords) {
+                isExactKnownInAnyActive = true
+                val freqScore = effectiveFreq(exact) / 255.0
+                putOrUpgrade(
+                    ScoredCandidate(
+                        word = applyCaseStyle(exact.word, caseStyle, locale),
+                        lower = exact.lower,
+                        score = 0.96 + freqScore * 0.25 + langBoost,
+                        editDistance = 0,
+                        isExactMatch = true,
+                        isDiacriticRestore = false,
+                        isUserDict = false,
+                    )
+                )
+            }
+
+            // Diacritic restoration (e.g., "espanol" -> "español", "tambien" -> "también")
+            val foldedMatches = idx.foldedLookup[foldedQuery].orEmpty()
+            for (entry in foldedMatches) {
+                if (entry.lower in blacklistedWords || entry.lower == lowerQuery) continue
+                val freqScore = effectiveFreq(entry) / 255.0
+                putOrUpgrade(
+                    ScoredCandidate(
+                        word = applyCaseStyle(entry.word, caseStyle, locale),
+                        lower = entry.lower,
+                        score = 0.97 + freqScore * 0.22 + langBoost,
+                        editDistance = 0,
+                        isExactMatch = false,
+                        isDiacriticRestore = true,
+                        isUserDict = false,
+                    )
+                )
+            }
+        }
+
+        // 3. Prefix completions from first-char bucket across active languages
+        if (foldedQuery.isNotEmpty()) {
+            val firstChar = foldedQuery.first()
+            for (idx in indices) {
+                val langBoost = langBoosts[idx.lang] ?: 0.0
+                val bucket = idx.entriesByFirstChar[firstChar].orEmpty()
+                var prefixFound = 0
+                for (entry in bucket) {
+                    if (entry.lower in blacklistedWords) continue
+                    if (entry.lower == lowerQuery || entry.folded == foldedQuery) continue
+                    if (entry.folded.startsWith(foldedQuery)) {
+                        val freqScore = effectiveFreq(entry) / 255.0
+                        val lengthPenalty = (entry.folded.length - foldedQuery.length) * 0.015
+                        val score = (0.80 + freqScore * 0.18 - lengthPenalty + langBoost).coerceIn(0.1, 1.05)
+                        putOrUpgrade(
+                            ScoredCandidate(
+                                word = applyCaseStyle(entry.word, caseStyle, locale),
+                                lower = entry.lower,
+                                score = score,
+                                editDistance = 0,
+                                isExactMatch = false,
+                                isDiacriticRestore = false,
+                                isUserDict = false,
+                            )
+                        )
+                        prefixFound++
+                        if (prefixFound >= maxCandidateCount * 3) break
+                    }
+                }
             }
         }
 
         // 4. Typo corrections (Damerau-Levenshtein) when query has >= 2 chars
-        if (lowerQuery.length >= 2) {
-            val maxDist = if (lowerQuery.length <= 3) 1 else 2
-            val minLen = (lowerQuery.length - maxDist).coerceAtLeast(1)
-            val maxLen = lowerQuery.length + maxDist
-            var checked = 0
-            for (len in minLen..maxLen) {
-                val candidatesOfLen = entriesByLength[len].orEmpty()
-                for (entry in candidatesOfLen) {
-                    if (entry.lower in blacklistedWords || entry.lower in scored) continue
-                    // Fast filter: share first or last character, or transposed first two characters
-                    if (!passesFastEditFilter(lowerQuery, entry.lower)) continue
-                    checked++
-                    if (checked > 4500) break
-                    val dist = damerauLevenshtein(lowerQuery, entry.lower, maxDist)
-                    if (dist in 1..maxDist) {
-                        val freqScore = effectiveFreq(entry) / 255.0
-                        val distBase = if (dist == 1) 0.78 else 0.50
-                        val score = (distBase + freqScore * 0.20).coerceIn(0.1, 0.98)
-                        scored[entry.lower] = ScoredCandidate(
-                            word = applyCaseStyle(entry.word, caseStyle, locale),
-                            lower = entry.lower,
-                            score = score,
-                            editDistance = dist,
-                            isExactMatch = false,
-                            isUserDict = false,
-                        )
+        if (foldedQuery.length >= 2) {
+            val maxDist = if (foldedQuery.length <= 3) 1 else 2
+            val minLen = (foldedQuery.length - maxDist).coerceAtLeast(1)
+            val maxLen = foldedQuery.length + maxDist
+            val maxChecksPerLang = (4500 / indices.size.coerceAtLeast(1)).coerceAtLeast(1500)
+            for (idx in indices) {
+                val langBoost = langBoosts[idx.lang] ?: 0.0
+                var checked = 0
+                for (len in minLen..maxLen) {
+                    if (checked >= maxChecksPerLang) break
+                    val candidatesOfLen = idx.entriesByLength[len].orEmpty()
+                    for (entry in candidatesOfLen) {
+                        if (entry.lower in blacklistedWords || entry.lower in scored) continue
+                        if (entry.lower == lowerQuery || entry.folded == foldedQuery || entry.folded.startsWith(foldedQuery)) continue
+                        if (!passesFastEditFilter(foldedQuery, entry.folded)) continue
+                        checked++
+                        if (checked > maxChecksPerLang) break
+                        val dist = damerauLevenshtein(foldedQuery, entry.folded, maxDist)
+                        if (dist in 1..maxDist) {
+                            val freqScore = effectiveFreq(entry) / 255.0
+                            val distBase = if (dist == 1) 0.68 else 0.48
+                            val score = (distBase + freqScore * 0.17 + langBoost).coerceIn(0.1, 0.95)
+                            putOrUpgrade(
+                                ScoredCandidate(
+                                    word = applyCaseStyle(entry.word, caseStyle, locale),
+                                    lower = entry.lower,
+                                    score = score,
+                                    editDistance = dist,
+                                    isExactMatch = false,
+                                    isDiacriticRestore = false,
+                                    isUserDict = false,
+                                )
+                            )
+                        }
                     }
                 }
             }
         }
 
         val sorted = scored.values.sortedByDescending { it.score }.take(maxCandidateCount)
-        val isTypedWordKnown = exact != null || scored.values.any { it.isUserDict && it.isExactMatch }
 
         return sorted.mapIndexed { index, candidate ->
             val autoCommit = autocorrectEnabled &&
                 index == 0 &&
-                !isTypedWordKnown &&
+                !isExactKnownInAnyActive &&
                 lowerQuery.length >= 2 &&
                 !candidate.isExactMatch &&
-                (candidate.isUserDict || (candidate.editDistance == 1 && candidate.score >= 0.80))
+                (candidate.isUserDict || candidate.isDiacriticRestore || (candidate.editDistance == 1 && candidate.score >= 0.76))
             ScoredWordSuggestion(
                 word = candidate.word,
                 confidence = candidate.score.coerceIn(0.0, 1.0),
@@ -243,6 +349,7 @@ class LatinNlpEngine {
         maxSuggestionCount: Int,
         isInUserDictionary: Boolean = false,
         locale: Locale = Locale.ROOT,
+        activeLanguages: List<String> = emptyList(),
     ): SpellCheckOutcome {
         val word = rawWord.trim()
         if (word.length <= 1 || isInUserDictionary) {
@@ -253,7 +360,8 @@ class LatinNlpEngine {
             return SpellCheckOutcome(isValid = true, suggestions = emptyList(), isHighConfidence = false)
         }
         val lower = word.lowercase(Locale.ROOT)
-        if (lower in exactLookup || lower in learnedBoosts) {
+        val indices = resolveActiveIndices(activeLanguages)
+        if (lower in learnedBoosts || indices.any { lower in it.exactLookup }) {
             return SpellCheckOutcome(isValid = true, suggestions = emptyList(), isHighConfidence = false)
         }
 
@@ -262,6 +370,7 @@ class LatinNlpEngine {
             maxCandidateCount = maxSuggestionCount.coerceAtLeast(1),
             autocorrectEnabled = true,
             locale = locale,
+            activeLanguages = activeLanguages,
         )
         val topHighConfidence = suggestions.firstOrNull()?.isEligibleForAutoCommit == true
         return SpellCheckOutcome(
@@ -271,8 +380,51 @@ class LatinNlpEngine {
         )
     }
 
+    private fun resolveActiveIndices(activeLanguages: List<String>): List<LanguageIndex> {
+        if (activeLanguages.isEmpty()) {
+            return languageIndices.values.toList()
+        }
+        val resolved = ArrayList<LanguageIndex>(activeLanguages.size)
+        val seen = HashSet<String>(activeLanguages.size)
+        for (raw in activeLanguages) {
+            val lang = normalizeLang(raw)
+            if (seen.add(lang)) {
+                languageIndices[lang]?.let { resolved.add(it) }
+            }
+        }
+        return if (resolved.isNotEmpty()) resolved else languageIndices.values.toList()
+    }
+
+    private fun computeLanguageContextBoosts(
+        indices: List<LanguageIndex>,
+        precedingWords: List<String>,
+    ): Map<String, Double> {
+        if (indices.size <= 1 || precedingWords.isEmpty()) return emptyMap()
+        val window = precedingWords.takeLast(3)
+        val hits = HashMap<String, Int>(indices.size)
+        for (rawWord in window) {
+            val lower = rawWord.trim().lowercase(Locale.ROOT)
+            if (lower.length < 2) continue
+            val folded = foldDiacritics(lower)
+            val matchingLangs = indices.filter { lower in it.exactLookup || folded in it.foldedLookup }
+            val weight = if (matchingLangs.size == 1) 2 else 1
+            for (idx in matchingLangs) {
+                hits[idx.lang] = (hits[idx.lang] ?: 0) + weight
+            }
+        }
+        if (hits.isEmpty()) return emptyMap()
+        val maxHits = hits.values.max().coerceAtLeast(1)
+        return hits.mapValues { (_, score) ->
+            (0.08 * (score.toDouble() / maxHits)).coerceIn(0.0, 0.08)
+        }
+    }
+
     private fun effectiveFreq(entry: WordEntry): Int {
         return (entry.freq + (learnedBoosts[entry.lower] ?: 0)).coerceAtMost(255)
+    }
+
+    private fun normalizeLang(langCode: String): String {
+        return langCode.trim().lowercase(Locale.ROOT).substringBefore('-').substringBefore('_')
     }
 
     private data class ScoredCandidate(
@@ -281,6 +433,7 @@ class LatinNlpEngine {
         val score: Double,
         val editDistance: Int,
         val isExactMatch: Boolean,
+        val isDiacriticRestore: Boolean,
         val isUserDict: Boolean,
     )
 
@@ -313,15 +466,21 @@ class LatinNlpEngine {
     private fun passesFastEditFilter(a: String, b: String): Boolean {
         if (a[0] == b[0]) return true
         if (a[a.lastIndex] == b[b.lastIndex]) return true
-        // Transposition of first two letters (e.g. "hte" vs "the")
         if (a.length >= 2 && b.length >= 2 && a[0] == b[1] && a[1] == b[0]) return true
-        // Omission/insertion of first letter (e.g. "he" vs "the")
         if (a.length >= 2 && a[1] == b[0]) return true
         if (b.length >= 2 && a[0] == b[1]) return true
         return false
     }
 
     companion object {
+        private val COMBINING_MARKS_REGEX = Regex("\\p{Mn}+")
+
+        fun foldDiacritics(input: String): String {
+            if (input.isEmpty()) return input
+            val normalized = Normalizer.normalize(input, Normalizer.Form.NFD)
+            return COMBINING_MARKS_REGEX.replace(normalized, "")
+        }
+
         /**
          * Bounded Optimal String Alignment (Damerau-Levenshtein) distance.
          * Returns `maxDistance + 1` early if the distance exceeds [maxDistance].

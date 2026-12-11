@@ -67,6 +67,9 @@ fun SubtypeEditorScreen(id: Long?) {
     var selectedLocale by remember(existingSubtype) {
         mutableStateOf(existingSubtype?.primaryLocale ?: FlorisLocale.ENGLISH)
     }
+    var secondaryLocales by remember(existingSubtype) {
+        mutableStateOf(existingSubtype?.secondaryLocales?.toSet() ?: emptySet())
+    }
 
     FlorisScreenNg(
         title = stringRes(
@@ -98,7 +101,31 @@ fun SubtypeEditorScreen(id: Long?) {
                         shapes = ListItemDefaults.segmentedShapes(index, CommonLocales.size),
                         title = locale.displayName(),
                         summary = if (locale == selectedLocale) "Selected (${locale.languageTag()})" else locale.languageTag(),
-                        onClick = { selectedLocale = locale },
+                        onClick = {
+                            selectedLocale = locale
+                            secondaryLocales = secondaryLocales - locale
+                        },
+                    )
+                }
+            }
+
+            val availableSecondary = remember(selectedLocale) {
+                CommonLocales.filter { it != selectedLocale }
+            }
+            SegmentedListColumn(title = "Secondary languages (Multilingual)") {
+                availableSecondary.forEachIndexed { index, locale ->
+                    val enabled = locale in secondaryLocales
+                    Preference(
+                        shapes = ListItemDefaults.segmentedShapes(index, availableSecondary.size),
+                        title = locale.displayName(),
+                        summary = if (enabled) "Enabled (${locale.languageTag()})" else locale.languageTag(),
+                        onClick = {
+                            secondaryLocales = if (enabled) {
+                                secondaryLocales - locale
+                            } else {
+                                secondaryLocales + locale
+                            }
+                        },
                     )
                 }
             }
@@ -121,6 +148,7 @@ fun SubtypeEditorScreen(id: Long?) {
                         val updated = (existingSubtype ?: Subtype.DEFAULT).copy(
                             id = existingSubtype?.id ?: System.currentTimeMillis(),
                             primaryLocale = selectedLocale,
+                            secondaryLocales = secondaryLocales.filter { it != selectedLocale },
                         )
                         if (existingSubtype != null) {
                             subtypeManager.modifySubtypeWithSameId(updated)

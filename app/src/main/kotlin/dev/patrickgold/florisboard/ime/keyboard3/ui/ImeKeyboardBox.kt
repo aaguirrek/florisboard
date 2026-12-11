@@ -36,12 +36,14 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.fastRoundToInt
 import dev.patrickgold.florisboard.app.FlorisPreferenceStore
+import dev.patrickgold.florisboard.glideTypingManager
 import dev.patrickgold.florisboard.ime.core.DisplayLanguageNamesIn
 import dev.patrickgold.florisboard.ime.keyboard.FlorisImeSizing
 import dev.patrickgold.florisboard.ime.keyboard.SpaceBarMode
@@ -146,6 +148,15 @@ fun ImeKeyboardBox(
                     ?: activeTouchKeyboard.layers[ImeLayerIds.Base]
 
             } ?: TouchLayer.Empty
+        }
+
+        val context = LocalContext.current
+        val glideTypingManager by context.glideTypingManager()
+        val glideEnabled by prefs.glide.enabled.collectAsState()
+        LaunchedEffect(activeTouchLayer, glideEnabled) {
+            if (glideEnabled) {
+                glideTypingManager.setKeyboardLayout(activeTouchLayer)
+            }
         }
 
         val pointerTracker = rememberPointerTracker(activeTouchKeyboard)

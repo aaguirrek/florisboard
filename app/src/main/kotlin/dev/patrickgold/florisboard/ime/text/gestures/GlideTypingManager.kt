@@ -18,8 +18,10 @@ package dev.patrickgold.florisboard.ime.text.gestures
 
 import android.content.Context
 import dev.patrickgold.florisboard.app.FlorisPreferenceStore
-import dev.patrickgold.florisboard.ime.nlp.SuggestionCandidate
+import dev.patrickgold.florisboard.ime.core.Subtype
+import dev.patrickgold.florisboard.ime.keyboard3.touch.TouchLayer
 import dev.patrickgold.florisboard.ime.nlp.WordSuggestionCandidate
+import dev.patrickgold.florisboard.inferFlorisApplication
 import dev.patrickgold.florisboard.nlpManager
 import dev.patrickgold.florisboard.subtypeManager
 import kotlinx.coroutines.CoroutineScope
@@ -27,11 +29,11 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import kotlin.math.min
+import org.k3lp.lib.text.K3String
 
 /**
- * Handles the [GlideTypingClassifier]. Basically responsible for linking [GlideTypingGesture.Detector]
- * with [GlideTypingClassifier].
+ * Handles glide gesture classification using [K3GlideClassifier] and bridges
+ * keyboard3 touch geometry with [NlpManager] and [ImeController].
  */
 class GlideTypingManager(context: Context) : GlideTypingGesture.Listener {
     companion object {
@@ -39,80 +41,108 @@ class GlideTypingManager(context: Context) : GlideTypingGesture.Listener {
     }
 
     private val prefs by FlorisPreferenceStore
+    private val app = context.inferFlorisApplication()
     private val nlpManager by context.nlpManager()
     private val subtypeManager by context.subtypeManager()
 
     private val scope = CoroutineScope(Dispatchers.Default + SupervisorJob())
-    private var glideTypingClassifier = Unit //StatisticalGlideTypingClassifier(context)
+    private val classifier = K3GlideClassifier()
     private var lastTime = System.currentTimeMillis()
+    private var loadedSubtypeId: Long? = null
 
     override fun onGlideComplete(data: GlideTypingGesture.Detector.PointerData) {
-        updateSuggestionsAsync(MAX_SUGGESTION_COUNT, true) {
-            //glideTypingClassifier.clear()
+        updateSuggestionsAsync(MAX_SUGGESTION_COUNT, commit = true) {
+            classifier.clear()
         }
     }
 
     override fun onGlideCancelled() {
-        //glideTypingClassifier.clear()
+        classifier.clear()
     }
 
     override fun onGlideAddPoint(point: GlideTypingGesture.Detector.Position) {
-        val normalized = GlideTypingGesture.Detector.Position(point.x, point.y)
-
-        //this.glideTypingClassifier.addGesturePoint(normalized)
+        classifier.addPoint(point.x, point.y)
 
         val time = System.currentTimeMillis()
         if (prefs.glide.showPreview.get() && time - lastTime > prefs.glide.previewRefreshDelay.get()) {
-            updateSuggestionsAsync(1, false) {}
+            updateSuggestionsAsync(1, commit = false) {}
             lastTime = time
         }
     }
 
     /**
-     * Change the layout of the internal gesture classifier
+     * Updates the internal classifier with the normalized [TouchLayer] key centers
+     * and dictionary words for the active [subtype].
      */
-//    fun setLayout(keys: List<TextKey>) {
-//        if (keys.isNotEmpty()) {
-//            glideTypingClassifier.setLayout(keys, subtypeManager.activeSubtype)
-//        }
-//    }
+    fun setKeyboardLayout(layer: TouchLayer, subtype: Subtype = subtypeManager.activeSubtype) {
+        val centers = buildList {
+            for (key in layer.keys) {
+                val output = key.attrs.output as? K3String ?: continue
+                val str = output.toString()
+                if (str.length == 1 && str[0].isLetter()) {
+                    add(
+                        GlideKeyCenter(
+                            char = str[0].lowercaseChar(),
+                            x = key.bounds.center.x,
+                            y = key.bounds.center.y,
+                        )
+                    )
+                }
+            }
+        }
+        if (centers.isEmpty()) return
+        if (loadedSubtypeId == subtype.id && classifier.isReady) return
+        loadedSubtypeId = subtype.id
 
-    /**
-     * Asks gesture classifier for suggestions and then passes that on to the smartbar.
-     * Also commits the most confident suggestion if [commit] is set. All happens on an async executor.
-     * NB: only fetches [MAX_SUGGESTION_COUNT] suggestions.
-     *
-     * @param callback Called when this function completes. Takes a boolean, which indicates if suggestions
-     * were successfully set.
-     */
-    private fun updateSuggestionsAsync(maxSuggestionsToShow: Int, commit: Boolean, callback: (Boolean) -> Unit) {
-        return
-        /*
-        if (!glideTypingClassifier.ready) {
+        scope.launch {
+            val words = nlpManager.getListOfWords(subtype)
+            if (words.isEmpty()) return@launch
+            val freqMap = HashMap<String, Double>(words.size)
+            for (word in words) {
+                freqMap[word] = nlpManager.getFrequencyForWord(subtype, word)
+            }
+            classifier.setLayoutAndDictionary(centers, freqMap)
+        }
+    }
+
+    private fun updateSuggestionsAsync(
+        maxSuggestionsToShow: Int,
+        commit: Boolean,
+        callback: (Boolean) -> Unit,
+    ) {
+        if (!classifier.isReady) {
             callback.invoke(false)
             return
         }
 
-        scope.launch(Dispatchers.Default) {
-            val suggestions =emptyList<CharSequence>() // glideTypingClassifier.getSuggestions(MAX_SUGGESTION_COUNT, true)
-
+        scope.launch {
+            val classified = classifier.classify(MAX_SUGGESTION_COUNT)
             withContext(Dispatchers.Main) {
-                val suggestionList = buildList {
-                    suggestions.subList(
-                        1.coerceAtMost(min(commit.compareTo(false), suggestions.size)),
-                        maxSuggestionsToShow.coerceAtMost(suggestions.size)
-                    ).map { keyboardManager.fixCase(it) }.forEach {
-                        add(WordSuggestionCandidate(it, confidence = 1.0))
+                val candidates = classified
+                    .take(maxSuggestionsToShow.coerceAtLeast(1))
+                    .map { (word, score) ->
+                        WordSuggestionCandidate(
+                            text = word,
+                            confidence = score,
+                            isEligibleForAutoCommit = false,
+                        )
                     }
-                }
 
-                nlpManager.suggestDirectly(suggestionList)
-                if (commit && suggestions.isNotEmpty()) {
-                    keyboardManager.commitGesture(suggestions.first())
+                if (candidates.isNotEmpty()) {
+                    if (commit) {
+                        val top = candidates.first()
+                        app.imeController.updateStateBlocking {
+                            emitCompletion(top)
+                        }
+                        nlpManager.suggestDirectly(candidates.drop(1))
+                    } else {
+                        nlpManager.suggestDirectly(candidates)
+                    }
+                    callback.invoke(true)
+                } else {
+                    callback.invoke(false)
                 }
-                callback.invoke(true)
             }
         }
-        */
     }
 }

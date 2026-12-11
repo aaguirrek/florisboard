@@ -26,6 +26,7 @@ import kotlinx.serialization.json.jsonPrimitive
 import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
+import java.text.Normalizer
 import java.util.Locale
 
 enum class TranslateLang(val code: String, val label: String) {
@@ -213,8 +214,9 @@ object SmartTranslatorEngine {
         sourceCode: String,
         targetCode: String,
     ): String {
-        val trimmed = text.trim()
-        if (trimmed.isEmpty()) return ""
+        val rawTrimmed = text.trim()
+        if (rawTrimmed.isEmpty()) return ""
+        val trimmed = Normalizer.normalize(rawTrimmed, Normalizer.Form.NFC)
         val phrases = when {
             sourceCode == "es" && targetCode == "en" -> esToEnPhrases
             sourceCode == "en" && targetCode == "es" -> enToEsPhrases
@@ -247,7 +249,7 @@ object SmartTranslatorEngine {
             if (srcPhrase != foldedWhole) {
                 val foldedInput = foldDiacritics(working)
                 val idx = foldedInput.indexOf(srcPhrase)
-                if (idx >= 0) {
+                if (idx >= 0 && foldedInput.length == working.length && idx + srcPhrase.length <= working.length) {
                     val originalSub = working.substring(idx, idx + srcPhrase.length)
                     val replacement = if (originalSub.firstOrNull()?.isUpperCase() == true) {
                         dstPhrase.replaceFirstChar { it.titlecase(Locale.ROOT) }

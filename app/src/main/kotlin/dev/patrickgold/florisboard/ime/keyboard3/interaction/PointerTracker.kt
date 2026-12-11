@@ -155,12 +155,7 @@ class PointerTracker(
 
     private var lastUpKeyState: LastUpKey? = null
 
-    private fun TouchKey.isGlideEligible(): Boolean {
-        if (attrs.layerId != null || isRepeatable) return false
-        val output = attrs.output as? K3String ?: return false
-        val str = output.toString()
-        return str.length == 1 && str[0].isLetter()
-    }
+    private fun TouchKey.isGlideEligible(): Boolean = isGlideEligibleKey(this)
 
     suspend fun mutateLocked(action: suspend PointerTracker.() -> Unit) {
         mutationGuard.withLock { action() }
@@ -629,4 +624,11 @@ fun Modifier.trackPointerInput(
             }
         }
     }
+}
+
+internal fun isGlideEligibleKey(key: TouchKey): Boolean {
+    if (key.attrs.layerId != null || key.isRepeatable) return false
+    val output = key.attrs.output as? K3String ?: return false
+    val str = output.toText()
+    return str.length == 1 && str[0].isLetter()
 }

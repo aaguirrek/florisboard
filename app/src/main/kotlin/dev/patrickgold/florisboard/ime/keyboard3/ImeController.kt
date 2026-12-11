@@ -5,7 +5,6 @@
  * you may not use this file except in compliance with the License.
  * You may obtain a copy of the License at
  *
-import dev.patrickgold.florisboard.ime.text.key.KeyCode
  * http://www.apache.org/licenses/LICENSE-2.0
  *
  * Unless required by applicable law or agreed to in writing, software
@@ -335,7 +334,7 @@ class ImeController(
         }
 
         override fun emitText(value: K3String) {
-            val str = value.toString()
+            val str = value.toText()
             if (str.length == 1 && str[0] in AUTO_COMMIT_SEPARATORS && !state.editor.info.isRawInputEditor) {
                 val suggestionsEnabled = runCatching { prefs.suggestion.enabled.get() }.getOrDefault(true)
                 val nlpManager = if (suggestionsEnabled) {

@@ -122,7 +122,10 @@ object StickerRenderer {
             FileOutputStream(tmpFile).use { fos ->
                 bitmap.compress(Bitmap.CompressFormat.PNG, 95, fos)
             }
-            tmpFile.renameTo(outFile)
+            if (!tmpFile.renameTo(outFile)) {
+                tmpFile.copyTo(outFile, overwrite = true)
+                tmpFile.delete()
+            }
         } finally {
             bitmap.recycle()
         }

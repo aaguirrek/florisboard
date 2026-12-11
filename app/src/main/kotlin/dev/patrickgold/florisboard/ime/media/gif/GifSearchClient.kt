@@ -203,7 +203,13 @@ object GifSearchClient {
                                 }
                             }
                         }
-                        tmp.renameTo(targetFile)
+                        if (tmp.renameTo(targetFile)) {
+                            true
+                        } else {
+                            tmp.copyTo(targetFile, overwrite = true)
+                            tmp.delete()
+                            targetFile.exists()
+                        }
                     } else {
                         false
                     }

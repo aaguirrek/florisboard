@@ -199,7 +199,9 @@ fun EmojiPaletteView(
                     imeController.updateState {
                         emitText(emoji.value.asK3String())
                     }
-                    EmojiHistoryHelper.markEmojiUsed(prefs, emoji)
+                    if (!imeState.flags.isIncognitoMode) {
+                        EmojiHistoryHelper.markEmojiUsed(prefs, emoji)
+                    }
                 }
             },
             onHistoryAction = {

@@ -18,8 +18,10 @@ package dev.patrickgold.florisboard.ime.keyboard3.interaction
 
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.util.fastForEachIndexed
 import dev.patrickgold.florisboard.ime.keyboard3.touch.TouchPopupKey
+import dev.patrickgold.florisboard.ime.window.ImeFormFactor
 import kotlinx.coroutines.Job
 import org.k3lp.lib.text.K3String
 import org.k3lp.lib.text.K3StringOrDescriptor
@@ -56,26 +58,51 @@ data class LongPress(
     }
 }
 
+fun computePopupAnchorBounds(
+    keyBounds: Rect,
+    formFactorType: ImeFormFactor.Type = ImeFormFactor.Type.PHONE_PORTRAIT,
+): Rect {
+    val w = when (formFactorType) {
+        ImeFormFactor.Type.PHONE_PORTRAIT -> 0.10f
+        ImeFormFactor.Type.PHONE_LANDSCAPE -> 0.08f
+        ImeFormFactor.Type.TABLET_PORTRAIT -> 0.085f
+        ImeFormFactor.Type.TABLET_LANDSCAPE,
+        ImeFormFactor.Type.LARGE_TABLET,
+        ImeFormFactor.Type.DESKTOP -> 0.065f
+    }
+    val heightFactor = when (formFactorType) {
+        ImeFormFactor.Type.PHONE_PORTRAIT -> 0.9f
+        ImeFormFactor.Type.PHONE_LANDSCAPE -> 0.85f
+        else -> 0.9f
+    }
+    val h = (keyBounds.height * heightFactor).coerceAtLeast(0.05f)
+    val rawX = keyBounds.bottomCenter.x - w / 2f
+    val x = rawX.coerceIn(0f, (1f - w).coerceAtLeast(0f))
+    val y = keyBounds.bottom - h * 2.3f
+    return Rect(
+        offset = Offset(x, y),
+        size = Size(w, h),
+    )
+}
+
 fun layoutExtendedLongPressKeys(
     extendedKeys: List<TouchPopupKey>,
     anchorBounds: Rect,
 ): List<TouchPopupKey> {
-    val n  = extendedKeys.size
-    val nLeftMax = (anchorBounds.left / anchorBounds.width).toInt()
-    val nRightMax = ((1f - anchorBounds.right) / anchorBounds.width).toInt()
+    if (extendedKeys.isEmpty()) return emptyList()
+    val n = extendedKeys.size
+    val nLeftMax = (anchorBounds.left / anchorBounds.width.coerceAtLeast(1e-4f)).toInt()
+    val nRightMax = ((1f - anchorBounds.right) / anchorBounds.width.coerceAtLeast(1e-4f)).toInt()
     var nLeftUsed0 = 0
     var nRightUsed0 = 0
     var nLeftUsed1 = 0
     var nRightUsed1 = 0
     var nTopUsed1 = 0
     val isMultiLine = n > 5
-    return extendedKeys.mapIndexed { index, popupKey ->
+    val raw = extendedKeys.mapIndexed { index, popupKey ->
         if (index == 0) {
-            // default popup key, always directly at the anchor
             popupKey.withNewBounds(anchorBounds)
         } else {
-            // prioritizes distance to anchor (according to available space)
-            // aka row 0 before row 1 && right before left
             val (xFactor, yFactor) = when {
                 isMultiLine && nRightUsed0 == 0 && nRightMax != 0 -> {
                     ++nRightUsed0 to 0
@@ -106,5 +133,23 @@ fun layoutExtendedLongPressKeys(
                 )
             )
         }
+    }
+
+    val minLeft = raw.minOf { it.bounds.left }
+    val maxRight = raw.maxOf { it.bounds.right }
+    val shiftX = when {
+        minLeft < 0f && (maxRight - minLeft) <= 1f -> -minLeft
+        maxRight > 1f && (maxRight - minLeft) <= 1f -> 1f - maxRight
+        else -> 0f
+    }
+    return raw.map { popupKey ->
+        val shifted = if (shiftX != 0f) popupKey.bounds.translate(shiftX, 0f) else popupKey.bounds
+        val clampedLeft = shifted.left.coerceIn(0f, (1f - shifted.width).coerceAtLeast(0f))
+        popupKey.withNewBounds(
+            Rect(
+                offset = Offset(clampedLeft, shifted.top),
+                size = Size(shifted.width.coerceAtMost(1f - clampedLeft), shifted.height),
+            )
+        )
     }
 }

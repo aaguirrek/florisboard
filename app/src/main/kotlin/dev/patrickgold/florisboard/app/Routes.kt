@@ -62,6 +62,7 @@ import dev.patrickgold.florisboard.app.settings.gestures.GesturesScreen
 import dev.patrickgold.florisboard.app.settings.keyboard.FnKeyScreen
 import dev.patrickgold.florisboard.app.settings.keyboard.InputFeedbackScreen
 import dev.patrickgold.florisboard.app.settings.keyboard.KeyboardScreen
+import dev.patrickgold.florisboard.app.settings.keyboard.LayoutEditorScreen
 import dev.patrickgold.florisboard.app.settings.localization.LanguagePackManagerScreen
 import dev.patrickgold.florisboard.app.settings.localization.LanguagePackManagerScreenAction
 import dev.patrickgold.florisboard.app.settings.localization.LocalizationScreen
@@ -146,6 +147,10 @@ object Routes {
             @Serializable
             @Deeplink("settings/keyboard/input-feedback")
             object InputFeedback
+
+            @Serializable
+            @Deeplink("settings/keyboard/layout-editor")
+            object LayoutEditor
         }
 
         @Serializable
@@ -304,6 +309,7 @@ object Routes {
             composableWithDeepLink(Settings.Keyboard::class) { KeyboardScreen() }
             composableWithDeepLink(Settings.Keyboard.FnKey::class) { FnKeyScreen() }
             composableWithDeepLink(Settings.Keyboard.InputFeedback::class) { InputFeedbackScreen() }
+            composableWithDeepLink(Settings.Keyboard.LayoutEditor::class) { LayoutEditorScreen() }
 
             composableWithDeepLink(Settings.Smartbar::class) { SmartbarScreen() }
 

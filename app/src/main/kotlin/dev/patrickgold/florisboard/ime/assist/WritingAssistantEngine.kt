@@ -16,6 +16,7 @@
 
 package dev.patrickgold.florisboard.ime.assist
 
+import java.text.Normalizer
 import java.util.Locale
 
 enum class WritingTone(val label: String) {
@@ -112,10 +113,11 @@ object WritingAssistantEngine {
     private val missingSpaceAfterPunctRegex = Regex("([,.!?;:])([\\p{L}0-9])")
 
     fun detectLanguage(text: String): String {
-        if (text.any { it in setOf('á', 'é', 'í', 'ó', 'ú', 'ñ', 'ü', '¿', '¡', 'Á', 'É', 'Í', 'Ó', 'Ú', 'Ñ') }) {
+        val nfc = Normalizer.normalize(text, Normalizer.Form.NFC)
+        if (nfc.any { it in setOf('á', 'é', 'í', 'ó', 'ú', 'ñ', 'ü', '¿', '¡', 'Á', 'É', 'Í', 'Ó', 'Ú', 'Ñ') }) {
             return "es"
         }
-        val words = tokenRegex.findAll(text.lowercase(Locale.ROOT)).map { it.value }.toList()
+        val words = tokenRegex.findAll(nfc.lowercase(Locale.ROOT)).map { it.value }.toList()
         var esCount = 0
         var enCount = 0
         for (w in words) {
@@ -128,10 +130,11 @@ object WritingAssistantEngine {
     }
 
     fun rewrite(text: String, tone: WritingTone): WritingAssistResult {
-        val trimmed = text.trim()
-        if (trimmed.isEmpty()) {
+        val rawTrimmed = text.trim()
+        if (rawTrimmed.isEmpty()) {
             return WritingAssistResult(text, text, changed = false, detectedLang = "en")
         }
+        val trimmed = Normalizer.normalize(rawTrimmed, Normalizer.Form.NFC)
         val lang = detectLanguage(trimmed)
         val grammarFixed = applyGrammarAndSpelling(trimmed, lang)
 

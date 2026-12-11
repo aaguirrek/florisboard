@@ -49,6 +49,7 @@ class GlideTypingManager(context: Context) : GlideTypingGesture.Listener {
     private val classifier = K3GlideClassifier()
     private var lastTime = System.currentTimeMillis()
     private var loadedSubtypeId: Long? = null
+    private var loadedCenters: List<GlideKeyCenter>? = null
 
     override fun onGlideComplete(data: GlideTypingGesture.Detector.PointerData) {
         updateSuggestionsAsync(MAX_SUGGESTION_COUNT, commit = true) {
@@ -75,24 +76,11 @@ class GlideTypingManager(context: Context) : GlideTypingGesture.Listener {
      * and dictionary words for the active [subtype].
      */
     fun setKeyboardLayout(layer: TouchLayer, subtype: Subtype = subtypeManager.activeSubtype) {
-        val centers = buildList {
-            for (key in layer.keys) {
-                val output = key.attrs.output as? K3String ?: continue
-                val str = output.toString()
-                if (str.length == 1 && str[0].isLetter()) {
-                    add(
-                        GlideKeyCenter(
-                            char = str[0].lowercaseChar(),
-                            x = key.bounds.center.x,
-                            y = key.bounds.center.y,
-                        )
-                    )
-                }
-            }
-        }
+        val centers = extractGlideKeyCenters(layer)
         if (centers.isEmpty()) return
-        if (loadedSubtypeId == subtype.id && classifier.isReady) return
+        if (loadedSubtypeId == subtype.id && loadedCenters == centers && classifier.isReady) return
         loadedSubtypeId = subtype.id
+        loadedCenters = centers
 
         scope.launch {
             val words = nlpManager.getListOfWords(subtype)
@@ -142,6 +130,24 @@ class GlideTypingManager(context: Context) : GlideTypingGesture.Listener {
                 } else {
                     callback.invoke(false)
                 }
+            }
+        }
+    }
+}
+
+internal fun extractGlideKeyCenters(layer: TouchLayer): List<GlideKeyCenter> {
+    return buildList {
+        for (key in layer.keys) {
+            val output = key.attrs.output as? K3String ?: continue
+            val str = output.toText()
+            if (str.length == 1 && str[0].isLetter()) {
+                add(
+                    GlideKeyCenter(
+                        char = str[0].lowercaseChar(),
+                        x = key.bounds.center.x,
+                        y = key.bounds.center.y,
+                    )
+                )
             }
         }
     }

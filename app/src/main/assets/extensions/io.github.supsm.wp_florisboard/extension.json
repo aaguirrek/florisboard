@@ -1,0 +1,25 @@
+{
+  "$": "ime.extension.theme",
+  "meta": {
+    "id": "io.github.supsm.wp_florisboard",
+    "version": "2.0.2",
+    "title": "Windows Phone 8.1 Metro",
+    "description": "Authentic Windows Phone 8.1 Metro theme for FlorisBoard with Cobalt #0050EF accent and full Snygg v2 support (clipboard, smartbar, autofill chips, emojis, language picker, and high-contrast readability)",
+    "maintainers": [ "aaguirrek", "supsm" ],
+    "license": "MIT"
+  },
+  "themes": [
+    {
+      "id": "wp_dark",
+      "label": "WP 8.1 Dark",
+      "authors": [ "aaguirrek", "supsm" ],
+      "isNight": true
+    },
+    {
+      "id": "wp_light",
+      "label": "WP 8.1 Light",
+      "authors": [ "aaguirrek", "supsm" ],
+      "isNight": false
+    }
+  ]
+}

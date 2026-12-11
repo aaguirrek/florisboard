@@ -49,6 +49,7 @@ import androidx.compose.material.icons.filled.SentimentSatisfiedAlt
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.SpaceBar
+import androidx.compose.material.icons.filled.Translate
 import androidx.compose.material.icons.filled.ViewColumn
 import androidx.compose.material.icons.filled.ViewStream
 import androidx.compose.runtime.Composable
@@ -190,6 +191,7 @@ fun staticIcon3(value: K3Descriptor, context: Context): ImageVector? {
         ImeIcons.ToggleResizeMode -> context.vectorResource(R.drawable.ic_resize)
         ImeIcons.Undo -> Icons.AutoMirrored.Filled.Undo
         ImeIcons.Voice -> Icons.Default.KeyboardVoice
+        ImeIcons.WritingAssist -> Icons.Default.Translate
         else -> null
     }
 }

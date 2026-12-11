@@ -22,6 +22,7 @@ import android.text.TextUtils
 import android.view.KeyEvent
 import android.view.inputmethod.InputConnection
 import androidx.compose.runtime.staticCompositionLocalOf
+import dev.patrickgold.florisboard.FlorisApplication
 import dev.patrickgold.florisboard.FlorisImeService
 import dev.patrickgold.florisboard.app.FlorisPreferenceStore
 import dev.patrickgold.florisboard.ime.ImeUiMode
@@ -88,11 +89,19 @@ class ImeController(
 ) : K3InputMethod<ImeState, ImeEditor, ImeController.UpdateImeStateScope>(
     initialState = initialState,
 ) {
+    private data class LastAutoCommit(
+        val originalWord: String,
+        val committedWithSep: String,
+        val cursorAfter: Int,
+        val candidate: SuggestionCandidate,
+    )
+
     private val prefs by FlorisPreferenceStore
     private val scope = CoroutineScope(Dispatchers.Default + SupervisorJob())
     private val breakIterators = BreakIterators()
     private val expectedContentQueue = ExpectedContentQueue()
     private var emitInterceptor = AtomicReference<EmitInterceptor?>(null)
+    private var lastAutoCommit: LastAutoCommit? = null
 
     val activeTouchModelOptions = combine<Any, TouchModelOptions>(
         prefs.keyboard.numberRow.asFlow(),
@@ -295,6 +304,7 @@ class ImeController(
             )
             resetContent(initialSelection, initialSurrounding)
             expectedContentQueue.clear()
+            lastAutoCommit = null
         }
 
         fun handleUpdateSelection(newSelection: K3TextRange) {
@@ -303,6 +313,7 @@ class ImeController(
                 flogDebug { "DEDUPLICATED!!1" }
                 return
             }
+            lastAutoCommit = null
             resetContent(newSelection, state.editor.getSurroundingText(50, 10))
             expectedContentQueue.push(state.content)
         }
@@ -317,6 +328,63 @@ class ImeController(
         }
 
         override fun emitText(value: K3String) {
+            val str = value.toString()
+            if (str.length == 1 && str[0] in AUTO_COMMIT_SEPARATORS && !state.editor.info.isRawInputEditor) {
+                val suggestionsEnabled = runCatching { prefs.suggestion.enabled.get() }.getOrDefault(true)
+                val nlpManager = if (suggestionsEnabled) {
+                    runCatching { FlorisApplication.getHack().nlpManager.value }.getOrNull()
+                } else null
+                val autoCandidate = nlpManager?.getAutoCommitCandidate()
+                if (autoCandidate != null && state.content.selection.isCollapsed()) {
+                    val before = state.content.surroundingText.textBefore
+                    var wordStart = before.length
+                    while (wordStart > 0) {
+                        val ch = before[wordStart - 1]
+                        if (ch.isLetterOrDigit() || ch == '\'' || ch == '@' || ch == '-' || ch == '_') {
+                            wordStart--
+                        } else {
+                            break
+                        }
+                    }
+                    val originalWord = before.substring(wordStart)
+                    val candidateText = autoCandidate.text.toString()
+                    if (originalWord.isNotEmpty() && originalWord != candidateText) {
+                        val replacement = "$candidateText$str"
+                        val replaceStart = (state.content.selection.start - originalWord.length).coerceAtLeast(0)
+                        val replaceEnd = state.content.selection.start
+                        val newCursor = replaceStart + replacement.length
+                        val newSelection = K3TextRange(newCursor, newCursor)
+                        val updatedBefore = before.dropLast(originalWord.length) + replacement
+                        state = state.copy(
+                            content = state.content.copy(
+                                selection = newSelection,
+                                composition = null,
+                                surroundingText = state.content.surroundingText.copy(
+                                    textBefore = updatedBefore,
+                                    textSelected = "",
+                                ),
+                            ),
+                        )
+                        expectedContentQueue.push(state.content)
+                        state.editor.replaceText(
+                            range = replaceStart until replaceEnd,
+                            text = replacement,
+                            newSelection = newSelection,
+                            newComposition = null,
+                        )
+                        lastAutoCommit = LastAutoCommit(
+                            originalWord = originalWord,
+                            committedWithSep = replacement,
+                            cursorAfter = newCursor,
+                            candidate = autoCandidate,
+                        )
+                        nlpManager.notifySuggestionAccepted(autoCandidate)
+                        reevaluateInputShiftState()
+                        return
+                    }
+                }
+            }
+            lastAutoCommit = null
             super.emitText(value)
             expectedContentQueue.push(state.content)
             reevaluateInputShiftState()
@@ -406,8 +474,12 @@ class ImeController(
                         flags = state.flags.withSubtypeSelectionVisible(!state.flags.isSubtypeSelectionVisible),
                     )
                 }
-                ImeActions.SwitchToPrevSubtype -> {} // TODO
-                ImeActions.SwitchToNextSubtype -> {} // TODO
+                ImeActions.SwitchToPrevSubtype -> {
+                    runCatching { FlorisApplication.getHack().subtypeManager.value.switchToPrevSubtype() }
+                }
+                ImeActions.SwitchToNextSubtype -> {
+                    runCatching { FlorisApplication.getHack().subtypeManager.value.switchToNextSubtype() }
+                }
                 ImeActions.ToggleActionsEditor -> {
                     state = state.copy(
                         flags = state.flags
@@ -430,7 +502,6 @@ class ImeController(
                         flags = state.flags.withIncognitoMode(!state.flags.isIncognitoMode),
                     )
                 }
-                ImeActions.Delete -> emitForwardDelete()
                 ImeActions.ToggleCompactLayout -> windowController?.actions?.toggleCompactLayout()
                 ImeActions.ToggleFloatingWindow -> windowController?.actions?.toggleFloatingWindow()
                 ImeActions.ToggleResizeMode -> windowController?.editor?.toggleEnabled()
@@ -445,6 +516,44 @@ class ImeController(
         }
 
         override fun emitBackspace() {
+            val pendingRevert = lastAutoCommit
+            lastAutoCommit = null
+            if (pendingRevert != null && state.content.selection.isCollapsed()) {
+                val cursor = state.content.selection.start
+                val before = state.content.surroundingText.textBefore
+                if (cursor == pendingRevert.cursorAfter && before.endsWith(pendingRevert.committedWithSep)) {
+                    val replaceStart = (cursor - pendingRevert.committedWithSep.length).coerceAtLeast(0)
+                    val replaceEnd = cursor
+                    val newCursor = replaceStart + pendingRevert.originalWord.length
+                    val newSelection = K3TextRange(newCursor, newCursor)
+                    val updatedBefore = before.dropLast(pendingRevert.committedWithSep.length) + pendingRevert.originalWord
+                    state = state.copy(
+                        content = state.content.copy(
+                            selection = newSelection,
+                            composition = null,
+                            surroundingText = state.content.surroundingText.copy(
+                                textBefore = updatedBefore,
+                                textSelected = "",
+                            ),
+                        ),
+                    )
+                    expectedContentQueue.push(state.content)
+                    state.editor.replaceText(
+                        range = replaceStart until replaceEnd,
+                        text = pendingRevert.originalWord,
+                        newSelection = newSelection,
+                        newComposition = null,
+                    )
+                    runCatching {
+                        val subtype = FlorisApplication.getHack().subtypeManager.value.activeSubtype
+                        scope.launch {
+                            pendingRevert.candidate.sourceProvider?.notifySuggestionReverted(subtype, pendingRevert.candidate)
+                        }
+                    }
+                    reevaluateInputShiftState()
+                    return
+                }
+            }
             super.emitBackspace()
             expectedContentQueue.push(state.content)
         }
@@ -667,6 +776,7 @@ class ImeController(
             resetContent()
             state = state.copy(editor = ImeEditor.Disconnected)
             expectedContentQueue.clear()
+            lastAutoCommit = null
         }
 
         override fun evaluateCompositionOf(
@@ -702,6 +812,7 @@ class ImeController(
 
     companion object {
         private val NEWLINE_SEQ = "\n".asK3String()
+        private val AUTO_COMMIT_SEPARATORS = setOf(' ', '.', ',', '!', '?', ';', ':')
     }
 }
 

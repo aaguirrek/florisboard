@@ -33,7 +33,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalContext
@@ -60,6 +62,8 @@ import dev.patrickgold.florisboard.ime.keyboard3.touch.TouchModel
 import dev.patrickgold.florisboard.ime.theme.FlorisImeUi
 import dev.patrickgold.florisboard.ime.theme.ImeUiAttrs
 import dev.patrickgold.florisboard.ime.theme.putAttr
+import dev.patrickgold.florisboard.ime.window.ImeWindowMode
+import dev.patrickgold.florisboard.ime.window.ImeWindowSpec
 import dev.patrickgold.florisboard.ime.window.LocalWindowController
 import dev.patrickgold.florisboard.lib.FlorisLocale
 import dev.patrickgold.jetpref.datastore.model.collectAsState
@@ -96,12 +100,16 @@ fun ImeKeyboardBox(
     }
 
     val touchModelOptions by imeController.activeTouchModelOptions.collectAsState()
-    var activeTouchModel by remember {
-        mutableStateOf(imeController.touchModelCache.getFor(model, touchModelOptions) ?: TouchModel.Empty)
+    val effectiveTouchModelOptions = remember(touchModelOptions, windowSpec) {
+        val isSplit = (windowSpec as? ImeWindowSpec.Fixed)?.fixedMode == ImeWindowMode.Fixed.THUMBS
+        touchModelOptions.copy(splitLayout = isSplit)
     }
-    LaunchedEffect(model, touchModelOptions) {
+    var activeTouchModel by remember {
+        mutableStateOf(imeController.touchModelCache.getFor(model, effectiveTouchModelOptions) ?: TouchModel.Empty)
+    }
+    LaunchedEffect(model, effectiveTouchModelOptions) {
         activeTouchModel = withContext(Dispatchers.Default) {
-            imeController.touchModelCache.getOrComputeFor(model, touchModelOptions)
+            imeController.touchModelCache.getOrComputeFor(model, effectiveTouchModelOptions)
         }
     }
 
@@ -153,19 +161,26 @@ fun ImeKeyboardBox(
         val context = LocalContext.current
         val glideTypingManager by context.glideTypingManager()
         val glideEnabled by prefs.glide.enabled.collectAsState()
+        val glideShowTrail by prefs.glide.showTrail.collectAsState()
         LaunchedEffect(activeTouchLayer, glideEnabled) {
             if (glideEnabled) {
                 glideTypingManager.setKeyboardLayout(activeTouchLayer)
             }
         }
 
-        val pointerTracker = rememberPointerTracker(activeTouchKeyboard)
+        val pointerTracker = rememberPointerTracker(
+            touchKeyboard = activeTouchKeyboard,
+            glideTypingManager = glideTypingManager,
+            glideEnabled = glideEnabled,
+        )
         val trackedOutputPointer by pointerTracker.trackedOutputPointer.collectAsState()
         val trackedPeekPointer by pointerTracker.trackedPeekPointer.collectAsState()
         val trackedMultiTapSeq by pointerTracker.trackedMultiTapSeq.collectAsState()
+        val glideTrail by pointerTracker.glideTrail.collectAsState()
 
         val keyboardRowHeightDp = FlorisImeSizing.keyboardRowBaseHeight
         val peekLineWidthPx = with(density) { 8.dp.toPx() }
+        val glideTrailWidthPx = with(density) { 4.dp.toPx() }
 
         Box(
             modifier = modifier
@@ -193,6 +208,23 @@ fun ImeKeyboardBox(
                                 cap = StrokeCap.Round,
                             )
                         }
+                    }
+                    if (glideShowTrail && glideTrail.size >= 2) {
+                        val trailPath = Path().apply {
+                            moveTo(glideTrail.first().x, glideTrail.first().y)
+                            for (i in 1 until glideTrail.size) {
+                                lineTo(glideTrail[i].x, glideTrail[i].y)
+                            }
+                        }
+                        drawPath(
+                            path = trailPath,
+                            color = Color(0xFF0050EF).copy(alpha = 0.85f),
+                            style = Stroke(
+                                width = glideTrailWidthPx,
+                                cap = StrokeCap.Round,
+                                join = StrokeJoin.Round,
+                            ),
+                        )
                     }
                 }
         ) {

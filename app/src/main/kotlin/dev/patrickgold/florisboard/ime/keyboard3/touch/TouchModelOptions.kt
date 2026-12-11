@@ -28,6 +28,7 @@ data class TouchModelOptions(
     val multiTapHighlightEnabled: Boolean,
     val flickKeyHintEnabled: Boolean,
     val flickKeyHintPlacement: FlickKeyHintPlacement,
+    val splitLayout: Boolean = false,
 ) {
     companion object {
         val Default = TouchModelOptions(
@@ -39,6 +40,7 @@ data class TouchModelOptions(
             multiTapHighlightEnabled = true,
             flickKeyHintEnabled = false,
             flickKeyHintPlacement = FlickKeyHintPlacement.CARDINAL,
+            splitLayout = false,
         )
     }
 }

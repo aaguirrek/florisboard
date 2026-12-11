@@ -28,6 +28,7 @@ import androidx.compose.ui.input.pointer.PointerInputChange
 import androidx.compose.ui.input.pointer.changedToDown
 import androidx.compose.ui.input.pointer.changedToUp
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
@@ -37,11 +38,14 @@ import androidx.compose.ui.util.fastCoerceIn
 import androidx.compose.ui.util.fastFold
 import androidx.compose.ui.util.fastForEach
 import dev.patrickgold.florisboard.app.FlorisPreferenceStore
+import dev.patrickgold.florisboard.glideTypingManager
 import dev.patrickgold.florisboard.ime.keyboard3.ImeController
 import dev.patrickgold.florisboard.ime.keyboard3.LocalImeController
 import dev.patrickgold.florisboard.ime.keyboard3.touch.InputShiftState
 import dev.patrickgold.florisboard.ime.keyboard3.touch.TouchKey
 import dev.patrickgold.florisboard.ime.keyboard3.touch.TouchKeyboard
+import dev.patrickgold.florisboard.ime.text.gestures.GlideTypingGesture
+import dev.patrickgold.florisboard.ime.text.gestures.GlideTypingManager
 import dev.patrickgold.jetpref.datastore.model.collectAsState
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -58,6 +62,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import org.k3lp.lib.text.K3String
 import org.k3lp.model.K3Model
 import org.k3lp.model.layer.K3LayerId
 import kotlin.math.pow
@@ -86,6 +91,7 @@ sealed interface TrackedPointer {
         override val downKey: TouchKey,
         val longPress: LongPress,
         val repeatJob: Job?,
+        val isGliding: Boolean = false,
     ) : TrackedPointer
 }
 
@@ -114,6 +120,9 @@ class PointerTracker(
     val interactionController: InteractionController,
     val showSimplePopups: Boolean,
     val peekDistanceSqMin: Float,
+    val glideTypingManager: GlideTypingManager? = null,
+    val glideEnabled: Boolean = false,
+    val glideStartDistSq: Float = 0f,
 ) {
     private val mutationGuard = Mutex()
 
@@ -126,7 +135,17 @@ class PointerTracker(
     val trackedMultiTapSeq: StateFlow<TrackedMultiTapSeq?>
         field = MutableStateFlow(null)
 
+    val glideTrail: StateFlow<List<Offset>>
+        field = MutableStateFlow(emptyList())
+
     private var lastUpKeyState: LastUpKey? = null
+
+    private fun TouchKey.isGlideEligible(): Boolean {
+        if (attrs.layerId != null || isRepeatable) return false
+        val output = attrs.output as? K3String ?: return false
+        val str = output.toString()
+        return str.length == 1 && str[0].isLetter()
+    }
 
     suspend fun mutateLocked(action: suspend PointerTracker.() -> Unit) {
         mutationGuard.withLock { action() }
@@ -299,6 +318,29 @@ class PointerTracker(
                         longPress = longPress.copy(extendedFocusedIndex = newFocusedIndex),
                     )
                 }
+            } else if (glideEnabled && glideTypingManager != null && trackedPointer.downKey.isGlideEligible()) {
+                if (trackedPointer.isGliding) {
+                    val norm = move.position.normalized(size)
+                    glideTypingManager.onGlideAddPoint(GlideTypingGesture.Detector.Position(norm.x, norm.y))
+                    glideTrail.update { points ->
+                        if (points.size >= 256) points else points + move.position
+                    }
+                } else {
+                    val distSq = (move.position - trackedPointer.down.position).getDistanceSquared()
+                    if (distSq >= glideStartDistSq) {
+                        longPress.extendedJob?.cancel()
+                        cancelMultiTap()
+                        trackedOutputPointer.value = trackedPointer.copy(
+                            longPress = LongPress.None,
+                            isGliding = true,
+                        )
+                        val downNorm = trackedPointer.down.position.normalized(size)
+                        val moveNorm = move.position.normalized(size)
+                        glideTypingManager.onGlideAddPoint(GlideTypingGesture.Detector.Position(downNorm.x, downNorm.y))
+                        glideTypingManager.onGlideAddPoint(GlideTypingGesture.Detector.Position(moveNorm.x, moveNorm.y))
+                        glideTrail.value = listOf(trackedPointer.down.position, move.position)
+                    }
+                }
             }
         }
     }
@@ -324,20 +366,31 @@ class PointerTracker(
         trackedOutputPointer.value?.takeIf { it.id == up.id }?.let { trackedPointer ->
             trackedPointer.longPress.extendedJob?.cancel()
             trackedPointer.repeatJob?.cancel()
-            imeController.updateState {
-                val output = when {
-                    trackedPointer.downKey == trackedMultiTapSeq.value?.touchKey -> null
-                    trackedPointer.longPress.shouldShowExtendedPopup() -> {
-                        trackedPointer.longPress.extendedKeys.getOrNull(trackedPointer.longPress.extendedFocusedIndex)
-                            ?.data?.output
+            if (trackedPointer.isGliding) {
+                glideTypingManager?.onGlideComplete(
+                    GlideTypingGesture.Detector.PointerData(
+                        positions = mutableListOf(),
+                        startTime = trackedPointer.down.uptimeMillis,
+                        isActuallyGesture = true,
+                    )
+                )
+                glideTrail.value = emptyList()
+            } else {
+                imeController.updateState {
+                    val output = when {
+                        trackedPointer.downKey == trackedMultiTapSeq.value?.touchKey -> null
+                        trackedPointer.longPress.shouldShowExtendedPopup() -> {
+                            trackedPointer.longPress.extendedKeys.getOrNull(trackedPointer.longPress.extendedFocusedIndex)
+                                ?.data?.output
+                        }
+                        else -> trackedPointer.downKey.attrs.output
                     }
-                    else -> trackedPointer.downKey.attrs.output
+                    output?.let { emit(it) }
                 }
-                output?.let { emit(it) }
+                lastUpKeyState = LastUpKey(trackedPointer.downKey, up.uptimeMillis)
             }
             trackedPeekPointer.update { it?.copy(peekMustSwitchBack = true) }
             trackedOutputPointer.value = null
-            lastUpKeyState = LastUpKey(trackedPointer.downKey, up.uptimeMillis)
         }
         trackedMultiTapSeq.update { multiTapSeq ->
             if (multiTapSeq != null) {
@@ -394,6 +447,10 @@ class PointerTracker(
         val trackedPointer = trackedOutputPointer.getAndUpdate { null } ?: return
         trackedPointer.longPress.extendedJob?.cancel()
         trackedPointer.repeatJob?.cancel()
+        if (trackedPointer.isGliding) {
+            glideTypingManager?.onGlideCancelled()
+            glideTrail.value = emptyList()
+        }
     }
 
     private suspend fun cancelMultiTap() {
@@ -402,7 +459,7 @@ class PointerTracker(
     }
 
     private fun Offset.normalized(size: IntSize): Offset {
-        return Offset(x / size.width, y / size.height)
+        return Offset(x / size.width.coerceAtLeast(1), y / size.height.coerceAtLeast(1))
     }
 
     context(scope: CoroutineScope)
@@ -439,6 +496,8 @@ class PointerTracker(
 @Composable
 fun rememberPointerTracker(
     touchKeyboard: TouchKeyboard,
+    glideTypingManager: GlideTypingManager? = null,
+    glideEnabled: Boolean = false,
 ): PointerTracker {
     val prefs by FlorisPreferenceStore
     val density = LocalDensity.current
@@ -448,9 +507,19 @@ fun rememberPointerTracker(
     val showSimplePopups by prefs.keyboard.popupEnabled.collectAsState()
     // TODO make configurable
     val peekDistanceSqMin = with(density) { 30.dp.toPx().pow(2) }
+    val glideStartDistSq = with(density) { 18.dp.toPx().pow(2) }
 
-    val pointerTracker = remember(touchKeyboard, showSimplePopups) {
-        PointerTracker(touchKeyboard, imeController, interactionController, showSimplePopups, peekDistanceSqMin)
+    val pointerTracker = remember(touchKeyboard, showSimplePopups, glideTypingManager, glideEnabled) {
+        PointerTracker(
+            touchKeyboard = touchKeyboard,
+            imeController = imeController,
+            interactionController = interactionController,
+            showSimplePopups = showSimplePopups,
+            peekDistanceSqMin = peekDistanceSqMin,
+            glideTypingManager = glideTypingManager,
+            glideEnabled = glideEnabled,
+            glideStartDistSq = glideStartDistSq,
+        )
     }
 
     return pointerTracker

@@ -29,6 +29,7 @@ data class TouchModelOptions(
     val flickKeyHintEnabled: Boolean,
     val flickKeyHintPlacement: FlickKeyHintPlacement,
     val splitLayout: Boolean = false,
+    val customLayoutOverrides: CustomLayoutOverrides = CustomLayoutOverrides.Default,
 ) {
     companion object {
         val Default = TouchModelOptions(
@@ -41,6 +42,7 @@ data class TouchModelOptions(
             flickKeyHintEnabled = false,
             flickKeyHintPlacement = FlickKeyHintPlacement.CARDINAL,
             splitLayout = false,
+            customLayoutOverrides = CustomLayoutOverrides.Default,
         )
     }
 }

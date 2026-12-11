@@ -32,6 +32,7 @@ import dev.patrickgold.florisboard.ime.keyboard.IncognitoMode
 import dev.patrickgold.florisboard.ime.keyboard.SpaceBarMode
 import dev.patrickgold.florisboard.ime.keyboard3.ImeActions
 import dev.patrickgold.florisboard.ime.keyboard3.interaction.InteractionTimingOptions
+import dev.patrickgold.florisboard.ime.keyboard3.touch.CustomLayoutOverrides
 import dev.patrickgold.florisboard.ime.keyboard3.touch.FnKeyAction
 import dev.patrickgold.florisboard.ime.keyboard3.touch.FnKeyArrangement
 import dev.patrickgold.florisboard.ime.keyboard3.touch.ShiftKeyBehavior
@@ -474,6 +475,11 @@ abstract class FlorisPreferenceModel : PreferenceModel() {
             key = "keyboard__fn_key_arrangement",
             default = TouchModelOptions.Default.fnKeyArrangement,
             serializer = FnKeyArrangement.Serializer,
+        )
+        val customLayoutOverrides = custom(
+            key = "keyboard__custom_layout_overrides",
+            default = CustomLayoutOverrides.Default,
+            serializer = CustomLayoutOverrides.Serializer,
         )
 
         val longPressTimeoutUseSystem = boolean(

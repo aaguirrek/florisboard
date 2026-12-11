@@ -213,6 +213,18 @@ private fun FnKeyAction.asK3Key(): K3Key {
     )
 }
 
+internal fun applyCustomOverridesToKey(
+    key: K3Key,
+    overrides: CustomLayoutOverrides,
+): Pair<K3Key, KeyOverride?> {
+    val currentText = (key.output as? K3String)?.toText()
+    val override = overrides.resolveKeyOverride(key.id.value, currentText) ?: return key to null
+    val newOutput = override.output?.takeIf { it.isNotEmpty() }?.asK3String() ?: key.output
+    val newWidth = (key.width * override.widthMultiplier.coerceIn(0.7f, 2.0f).toDouble())
+        .coerceIn(0.5, 4.0)
+    return key.copy(output = newOutput, width = newWidth) to override
+}
+
 private fun computeTouchKeyboard(
     model: K3Model,
     layersGroup: K3TouchLayers,
@@ -220,6 +232,25 @@ private fun computeTouchKeyboard(
 ): TouchKeyboard {
     val layers = layersGroup.layers
     val keyPredicate = { key: K3Key -> options.fnKeyEnabled || key.id != TouchKey.FnKeyId }
+
+    val customOverrides = options.customLayoutOverrides
+    val extraSymbolRow = if (customOverrides.enabled) {
+        customOverrides.extraSymbolRow
+            .asSequence()
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+            .take(8)
+            .mapIndexed { idx, sym ->
+                K3Key(
+                    id = K3KeyId("custom_sym_$idx"),
+                    output = sym.asK3String(),
+                    width = 1.0,
+                    origin = TouchModelComputeRef,
+                )
+            }
+            .toList()
+            .takeIf { it.isNotEmpty() }
+    } else null
 
     val numberRow = if (options.showNumberRow) {
         val numberRowLayer = layers[ImeLayerIds.Numrow]
@@ -229,7 +260,8 @@ private fun computeTouchKeyboard(
     } else null
 
     val rowCount = layers.maxOf { (_, layer) -> layer.rows.size }.coerceAtLeast(4) +
-        if (numberRow != null) 1 else 0
+        (if (numberRow != null) 1 else 0) +
+        (if (extraSymbolRow != null) 1 else 0)
 
     val touchLayers = buildMap {
         for ((_, layer) in layers) {
@@ -239,11 +271,22 @@ private fun computeTouchKeyboard(
                 continue
             }
             val rows = buildList {
+                if (extraSymbolRow != null && (layer.id == ImeLayerIds.Base || layer.id == ImeLayerIds.Shift)) {
+                    add(extraSymbolRow.map { it to null })
+                }
                 if (numberRow != null && (layer.id == ImeLayerIds.Base || layer.id == ImeLayerIds.Shift)) {
-                    add(numberRow)
+                    add(numberRow.map { it to null })
                 }
                 layer.rows.forEach { row ->
-                    add(row.withKeysResolved(model, keyPredicate))
+                    add(
+                        row.withKeysResolved(model, keyPredicate).map { k ->
+                            if (k.id == TouchKey.FnKeyId) {
+                                k to null
+                            } else {
+                                applyCustomOverridesToKey(k, customOverrides)
+                            }
+                        }
+                    )
                 }
             }
             val keyHeight = 1f / rows.size
@@ -251,8 +294,10 @@ private fun computeTouchKeyboard(
             var currentY = 0f
             for (row in rows) {
                 val desiredWeightSum = 10f
-                val fullWeightSum = row.fold(0f) { acc, key -> acc + key.width.toFloat() }
-                val stretchWeightSum = row.fold(0f) { acc, key -> acc + (if (key.stretch) key.width.toFloat() else 0f) }
+                val fullWeightSum = row.fold(0f) { acc, (key, _) -> acc + key.width.toFloat() }
+                val stretchWeightSum = row.fold(0f) { acc, (key, _) ->
+                    acc + (if (key.stretch) key.width.toFloat() else 0f)
+                }
                 val nonStretchSum = fullWeightSum - stretchWeightSum
                 val mayGrowKeys = fullWeightSum <= desiredWeightSum
                 val mayStretchKeys = mayGrowKeys && stretchWeightSum != 0f
@@ -266,7 +311,7 @@ private fun computeTouchKeyboard(
                 }
                 var keyWidthSum = 0f
                 val keyWidths = mutableListOf<Float>()
-                for (key in row) {
+                for ((key, _) in row) {
                     val keyWidthPx = when {
                         mayStretchKeys && key.stretch -> desiredStretchKeyWidth * key.width.toFloat()
                             .roundToInt() / stretchWeightSum
@@ -280,7 +325,8 @@ private fun computeTouchKeyboard(
                     else -> 0f
                 }
                 val rowTouchKeys = mutableListOf<TouchKey>()
-                for ((i, key) in row.withIndex()) {
+                for ((i, entry) in row.withIndex()) {
+                    val (key, keyOverride) = entry
                     val isFnKey = key.id == TouchKey.FnKeyId
                     val keyWidthPx = keyWidths[i]
                     val keyBoundsPx = Rect(
@@ -305,13 +351,13 @@ private fun computeTouchKeyboard(
                         // else same as bounds
                         else -> keyBoundsPx
                     }
-                    val popups = when {
+                    val basePopups = when {
                         isFnKey -> options.fnKeyArrangement.longPressActions.map { action ->
-                            val key = action.asK3Key()
+                            val popupKey = action.asK3Key()
                             TouchPopupKey(
                                 bounds = Rect.Zero,
-                                display = computeKeyDisplay(model, key),
-                                data = key,
+                                display = computeKeyDisplay(model, popupKey),
+                                data = popupKey,
                             )
                         }
                         else -> key.longPressKeyIds?.let { longPressKeyIds ->
@@ -319,11 +365,11 @@ private fun computeTouchKeyboard(
                             val defaultKeyIndex = longPressKeyIds.indexOf(defaultKeyId)
                             buildList {
                                 longPressKeyIds.forEach { keyId ->
-                                    val key = model.keys.byKeyId[keyId]!!
+                                    val lpKey = model.keys.byKeyId[keyId]!!
                                     val popupKey = TouchPopupKey(
                                         bounds = Rect.Zero,
-                                        display = computeKeyDisplay(model, key),
-                                        data = key,
+                                        display = computeKeyDisplay(model, lpKey),
+                                        data = lpKey,
                                     )
                                     add(popupKey)
                                 }
@@ -333,6 +379,26 @@ private fun computeTouchKeyboard(
                                 }
                             }
                         } ?: emptyList()
+                    }
+                    val customLp = if (!isFnKey) {
+                        keyOverride?.longPressOutput?.takeIf { it.isNotBlank() }?.let { lpText ->
+                            val lpOut = lpText.asK3String()
+                            val lpKey = K3Key(
+                                id = K3KeyId("${key.id.value}_custom_lp"),
+                                output = lpOut,
+                                origin = TouchModelComputeRef,
+                            )
+                            TouchPopupKey(
+                                bounds = Rect.Zero,
+                                display = lpOut,
+                                data = lpKey,
+                            )
+                        }
+                    } else null
+                    val popups = if (customLp != null) {
+                        listOf(customLp) + basePopups
+                    } else {
+                        basePopups
                     }
                     val multiTapKeys = when {
                         isFnKey -> emptyList() // no support for multi-tap on fn key
@@ -361,7 +427,8 @@ private fun computeTouchKeyboard(
                         else -> key.flickId?.let { model.flicks.byFlickId[it] }
                     }
                     val attrs = if (isFnKey) options.fnKeyArrangement.simpleAction.asK3Key() else key
-                    val display = computeKeyDisplay(model, attrs)
+                    val customDisplayLabel = if (!isFnKey) keyOverride?.label?.takeIf { it.isNotBlank() } else null
+                    val display = customDisplayLabel?.asK3String() ?: computeKeyDisplay(model, attrs)
                     val touchKey = TouchKey(
                         bounds = keyBoundsPx,
                         hitbox = hitbox,
@@ -390,7 +457,12 @@ private fun computeTouchKeyboard(
                     currentX += keyWidthPx
                 }
                 if (options.splitLayout && rowTouchKeys.size >= 2) {
-                    touchKeys.addAll(applySplitBoundsToRow(rowTouchKeys))
+                    touchKeys.addAll(
+                        applySplitBoundsToRow(
+                            rowKeys = rowTouchKeys,
+                            halfWidth = customOverrides.splitHalfWidth.coerceIn(0.36f, 0.46f),
+                        )
+                    )
                 } else {
                     touchKeys.addAll(rowTouchKeys)
                 }

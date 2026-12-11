@@ -17,6 +17,7 @@
 package dev.patrickgold.florisboard.ime.keyboard3.interaction
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
@@ -47,6 +48,8 @@ import dev.patrickgold.florisboard.ime.keyboard3.touch.TouchKey
 import dev.patrickgold.florisboard.ime.keyboard3.touch.TouchKeyboard
 import dev.patrickgold.florisboard.ime.text.gestures.GlideTypingGesture
 import dev.patrickgold.florisboard.ime.text.gestures.GlideTypingManager
+import dev.patrickgold.florisboard.ime.window.ImeFormFactor
+import dev.patrickgold.florisboard.ime.window.LocalWindowController
 import dev.patrickgold.jetpref.datastore.model.collectAsState
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -129,6 +132,7 @@ class PointerTracker(
     val trackpadDeadzonePx: Float = 36f,
     val trackpadStepXPx: Float = 42f,
     val trackpadStepYPx: Float = 84f,
+    val formFactorType: ImeFormFactor.Type = ImeFormFactor.Type.PHONE_PORTRAIT,
 ) {
     private val mutationGuard = Mutex()
     private val trackpadController = TrackpadCursorController(
@@ -219,17 +223,7 @@ class PointerTracker(
                 down = down,
                 downKey = downKey,
                 longPress = if (downKey.isSuitableForPopup) {
-                    val anchorBounds = downKey.bounds.let { bounds ->
-                        // TODO this is only tested for PHONE_PORTRAIT, test+fix other form factors!
-                        val w = 0.1f
-                        val h = bounds.height * 0.9f
-                        val x = bounds.bottomCenter.x - w / 2f
-                        val y = bounds.bottom - h * 2.3f
-                        Rect(
-                            offset = Offset(x, y),
-                            size = Size(w, h),
-                        )
-                    }
+                    val anchorBounds = computePopupAnchorBounds(downKey.bounds, formFactorType)
                     LongPress(
                         anchorBounds = anchorBounds,
                         simpleBounds = if (showSimplePopups && downKey.isSuitableForSimplePopup) {
@@ -546,7 +540,10 @@ fun rememberPointerTracker(
     val density = LocalDensity.current
     val imeController = LocalImeController.current
     val interactionController = LocalInteractionController.current
+    val windowController = LocalWindowController.current
 
+    val rootInsets by windowController.activeRootInsets.collectAsState()
+    val formFactorType = rootInsets.formFactor.typeGuess
     val showSimplePopups by prefs.keyboard.popupEnabled.collectAsState()
     // TODO make configurable
     val peekDistanceSqMin = with(density) { 30.dp.toPx().pow(2) }
@@ -563,6 +560,7 @@ fun rememberPointerTracker(
         trackpadDeadzonePx,
         trackpadStepXPx,
         trackpadStepYPx,
+        formFactorType,
     ) {
         PointerTracker(
             touchKeyboard = touchKeyboard,
@@ -576,6 +574,7 @@ fun rememberPointerTracker(
             trackpadDeadzonePx = trackpadDeadzonePx,
             trackpadStepXPx = trackpadStepXPx,
             trackpadStepYPx = trackpadStepYPx,
+            formFactorType = formFactorType,
         )
     }
 

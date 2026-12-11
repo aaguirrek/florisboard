@@ -62,6 +62,7 @@ import dev.patrickgold.florisboard.ime.keyboard3.touch.TouchModel
 import dev.patrickgold.florisboard.ime.theme.FlorisImeUi
 import dev.patrickgold.florisboard.ime.theme.ImeUiAttrs
 import dev.patrickgold.florisboard.ime.theme.putAttr
+import dev.patrickgold.florisboard.ime.window.ImeFormFactor
 import dev.patrickgold.florisboard.ime.window.ImeWindowMode
 import dev.patrickgold.florisboard.ime.window.ImeWindowSpec
 import dev.patrickgold.florisboard.ime.window.LocalWindowController
@@ -91,6 +92,7 @@ fun ImeKeyboardBox(
     val touchLayerId by remember { derivedStateOf { imeState.touchLayerId } }
     val inputShiftState by remember { derivedStateOf { imeState.flags.inputShiftState } }
 
+    val rootInsets by windowController.activeRootInsets.collectAsState()
     val windowSpec by windowController.activeWindowSpec.collectAsState()
     val keyMarginHPx by remember {
         derivedStateOf { with(density) { windowSpec.keyMarginH.toPx() } }
@@ -100,9 +102,14 @@ fun ImeKeyboardBox(
     }
 
     val touchModelOptions by imeController.activeTouchModelOptions.collectAsState()
-    val effectiveTouchModelOptions = remember(touchModelOptions, windowSpec) {
-        val isSplit = (windowSpec as? ImeWindowSpec.Fixed)?.fixedMode == ImeWindowMode.Fixed.THUMBS
-        touchModelOptions.copy(splitLayout = isSplit)
+    val effectiveTouchModelOptions = remember(touchModelOptions, windowSpec, rootInsets.formFactor.typeGuess) {
+        val fixedSpec = windowSpec as? ImeWindowSpec.Fixed
+        val isManualSplit = fixedSpec?.fixedMode == ImeWindowMode.Fixed.THUMBS
+        val isAutoTabletSplit = fixedSpec?.fixedMode == ImeWindowMode.Fixed.NORMAL &&
+            touchModelOptions.customLayoutOverrides.autoSplitOnTabletLandscape &&
+            (rootInsets.formFactor.typeGuess == ImeFormFactor.Type.TABLET_LANDSCAPE ||
+                rootInsets.formFactor.typeGuess == ImeFormFactor.Type.LARGE_TABLET)
+        touchModelOptions.copy(splitLayout = isManualSplit || isAutoTabletSplit)
     }
     var activeTouchModel by remember {
         mutableStateOf(imeController.touchModelCache.getFor(model, effectiveTouchModelOptions) ?: TouchModel.Empty)

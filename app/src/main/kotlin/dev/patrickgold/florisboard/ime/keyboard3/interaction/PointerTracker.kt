@@ -39,6 +39,7 @@ import androidx.compose.ui.util.fastFold
 import androidx.compose.ui.util.fastForEach
 import dev.patrickgold.florisboard.app.FlorisPreferenceStore
 import dev.patrickgold.florisboard.glideTypingManager
+import dev.patrickgold.florisboard.ime.keyboard3.ImeActions
 import dev.patrickgold.florisboard.ime.keyboard3.ImeController
 import dev.patrickgold.florisboard.ime.keyboard3.LocalImeController
 import dev.patrickgold.florisboard.ime.keyboard3.touch.InputShiftState
@@ -65,6 +66,7 @@ import kotlinx.coroutines.withContext
 import org.k3lp.lib.text.K3String
 import org.k3lp.model.K3Model
 import org.k3lp.model.layer.K3LayerId
+import kotlin.math.abs
 import kotlin.math.pow
 import kotlin.time.Duration
 
@@ -92,6 +94,7 @@ sealed interface TrackedPointer {
         val longPress: LongPress,
         val repeatJob: Job?,
         val isGliding: Boolean = false,
+        val isTrackpadActive: Boolean = false,
     ) : TrackedPointer
 }
 
@@ -123,8 +126,16 @@ class PointerTracker(
     val glideTypingManager: GlideTypingManager? = null,
     val glideEnabled: Boolean = false,
     val glideStartDistSq: Float = 0f,
+    val trackpadDeadzonePx: Float = 36f,
+    val trackpadStepXPx: Float = 42f,
+    val trackpadStepYPx: Float = 84f,
 ) {
     private val mutationGuard = Mutex()
+    private val trackpadController = TrackpadCursorController(
+        deadzonePx = trackpadDeadzonePx,
+        stepXPx = trackpadStepXPx,
+        stepYPx = trackpadStepYPx,
+    )
 
     val trackedPeekPointer: StateFlow<TrackedPointer.Peek?>
         field = MutableStateFlow(null)
@@ -285,6 +296,9 @@ class PointerTracker(
                     )
                 }
             }
+            if (downKey.isSuitableForSpaceBarDisplayOverride) {
+                trackpadController.onDown(down.position.x, down.position.y)
+            }
             interactionController.performFeedback(InteractionKind.KeyPress)
         }
     }
@@ -341,6 +355,29 @@ class PointerTracker(
                         glideTrail.value = listOf(trackedPointer.down.position, move.position)
                     }
                 }
+            } else if (trackedPointer.downKey.isSuitableForSpaceBarDisplayOverride) {
+                val steps = trackpadController.onMove(move.position.x, move.position.y)
+                if (steps.becameActive) {
+                    longPress.extendedJob?.cancel()
+                    trackedPointer.repeatJob?.cancel()
+                    cancelMultiTap()
+                    trackedOutputPointer.value = trackedPointer.copy(
+                        longPress = LongPress.None,
+                        repeatJob = null,
+                        isTrackpadActive = true,
+                    )
+                }
+                if (steps.dx != 0 || steps.dy != 0) {
+                    imeController.updateState {
+                        repeat(abs(steps.dx)) {
+                            emit(if (steps.dx > 0) ImeActions.ArrowRight else ImeActions.ArrowLeft)
+                        }
+                        repeat(abs(steps.dy)) {
+                            emit(if (steps.dy > 0) ImeActions.ArrowDown else ImeActions.ArrowUp)
+                        }
+                    }
+                    interactionController.performFeedback(InteractionKind.KeyRepeat)
+                }
             }
         }
     }
@@ -375,7 +412,12 @@ class PointerTracker(
                     )
                 )
                 glideTrail.value = emptyList()
+            } else if (trackedPointer.isTrackpadActive) {
+                trackpadController.reset()
             } else {
+                if (trackedPointer.downKey.isSuitableForSpaceBarDisplayOverride) {
+                    trackpadController.reset()
+                }
                 imeController.updateState {
                     val output = when {
                         trackedPointer.downKey == trackedMultiTapSeq.value?.touchKey -> null
@@ -444,6 +486,7 @@ class PointerTracker(
 
     private suspend fun cancelOutput() {
         cancelMultiTap()
+        trackpadController.reset()
         val trackedPointer = trackedOutputPointer.getAndUpdate { null } ?: return
         trackedPointer.longPress.extendedJob?.cancel()
         trackedPointer.repeatJob?.cancel()
@@ -508,8 +551,19 @@ fun rememberPointerTracker(
     // TODO make configurable
     val peekDistanceSqMin = with(density) { 30.dp.toPx().pow(2) }
     val glideStartDistSq = with(density) { 18.dp.toPx().pow(2) }
+    val trackpadDeadzonePx = with(density) { 12.dp.toPx() }
+    val trackpadStepXPx = with(density) { 14.dp.toPx() }
+    val trackpadStepYPx = with(density) { 28.dp.toPx() }
 
-    val pointerTracker = remember(touchKeyboard, showSimplePopups, glideTypingManager, glideEnabled) {
+    val pointerTracker = remember(
+        touchKeyboard,
+        showSimplePopups,
+        glideTypingManager,
+        glideEnabled,
+        trackpadDeadzonePx,
+        trackpadStepXPx,
+        trackpadStepYPx,
+    ) {
         PointerTracker(
             touchKeyboard = touchKeyboard,
             imeController = imeController,
@@ -519,6 +573,9 @@ fun rememberPointerTracker(
             glideTypingManager = glideTypingManager,
             glideEnabled = glideEnabled,
             glideStartDistSq = glideStartDistSq,
+            trackpadDeadzonePx = trackpadDeadzonePx,
+            trackpadStepXPx = trackpadStepXPx,
+            trackpadStepYPx = trackpadStepYPx,
         )
     }
 

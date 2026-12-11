@@ -396,10 +396,33 @@ class ImeController(
                 // TODO once k3lp supports this remove
                 ImeActions.Delete -> emitForwardDelete()
                 // TODO evaluate use of modern cursor anchor API instead of sending raw key events
-                ImeActions.ArrowDown -> state.editor.sendDownUpKeyEvent(KeyEvent.KEYCODE_DPAD_DOWN)
-                ImeActions.ArrowLeft -> state.editor.sendDownUpKeyEvent(KeyEvent.KEYCODE_DPAD_LEFT)
-                ImeActions.ArrowRight -> state.editor.sendDownUpKeyEvent(KeyEvent.KEYCODE_DPAD_RIGHT)
-                ImeActions.ArrowUp -> state.editor.sendDownUpKeyEvent(KeyEvent.KEYCODE_DPAD_UP)
+                ImeActions.ArrowDown -> state.editor.sendDirectionalKeyEvent(
+                    KeyEvent.KEYCODE_DPAD_DOWN,
+                    extendSelection = state.flags.isManualSelectionMode,
+                )
+                ImeActions.ArrowLeft -> state.editor.sendDirectionalKeyEvent(
+                    KeyEvent.KEYCODE_DPAD_LEFT,
+                    extendSelection = state.flags.isManualSelectionMode,
+                )
+                ImeActions.ArrowRight -> state.editor.sendDirectionalKeyEvent(
+                    KeyEvent.KEYCODE_DPAD_RIGHT,
+                    extendSelection = state.flags.isManualSelectionMode,
+                )
+                ImeActions.ArrowUp -> state.editor.sendDirectionalKeyEvent(
+                    KeyEvent.KEYCODE_DPAD_UP,
+                    extendSelection = state.flags.isManualSelectionMode,
+                )
+                ImeActions.MoveCursorStartOfLine -> state.editor.moveToLineStart(
+                    extendSelection = state.flags.isManualSelectionMode,
+                )
+                ImeActions.MoveCursorEndOfLine -> state.editor.moveToLineEnd(
+                    extendSelection = state.flags.isManualSelectionMode,
+                )
+                ImeActions.ToggleSelectionMode -> {
+                    state = state.copy(
+                        flags = state.flags.withManualSelectionMode(!state.flags.isManualSelectionMode),
+                    )
+                }
                 // TODO clipboard manager needs a rewrite to match the new state paradigm
                 ImeActions.ClipboardCopy -> {
                     if (state.editor.info.isRichInputEditor) {
@@ -461,6 +484,16 @@ class ImeController(
                 ImeActions.ShowClipboardPanel -> {
                     state = state.copy(
                         flags = state.flags.withImeUiMode(ImeUiMode.CLIPBOARD),
+                    )
+                }
+                ImeActions.ShowTextEditPanel -> {
+                    val nextMode = if (state.flags.imeUiMode == ImeUiMode.TEXT_EDIT) {
+                        ImeUiMode.TEXT
+                    } else {
+                        ImeUiMode.TEXT_EDIT
+                    }
+                    state = state.copy(
+                        flags = state.flags.withImeUiMode(nextMode),
                     )
                 }
                 ImeActions.Undo -> state.editor.performUndo()

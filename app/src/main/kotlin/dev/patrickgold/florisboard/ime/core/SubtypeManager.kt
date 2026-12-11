@@ -48,7 +48,7 @@ class SubtypeManager(context: Context) {
         private set(v) { subtypesFlow.value = v }
 
     val activeSubtypeFlow: StateFlow<Subtype>
-        field = MutableStateFlow(Subtype.DEFAULT)
+        field = MutableStateFlow(Subtype.defaultForSystemLocale())
     inline var activeSubtype
         get() = activeSubtypeFlow.value
         private set(v) { activeSubtypeFlow.value = v }
@@ -74,13 +74,12 @@ class SubtypeManager(context: Context) {
     /**
      * Gets the active subtype and returns it. If the activeSubtypeId points to a non-existent
      * subtype, this method tries to determine a new active subtype.
-     *
-     * @return The active subtype or null, if the subtype list is empty or no new active subtype
-     *  could be determined.
      */
     private fun evaluateActiveSubtype(list: List<Subtype>) = scope.launch {
         val activeSubtypeId = prefs.localization.activeSubtypeId.get()
-        val subtype = list.find { it.id == activeSubtypeId } ?: list.firstOrNull() ?: Subtype.DEFAULT
+        val subtype = list.find { it.id == activeSubtypeId }
+            ?: list.firstOrNull()
+            ?: Subtype.defaultForSystemLocale()
         if (subtype.id != activeSubtypeId) {
             prefs.localization.activeSubtypeId.set(subtype.id)
         }
@@ -88,7 +87,7 @@ class SubtypeManager(context: Context) {
     }
 
     /**
-     * Adds a given [subtype] to the subtype list, if it does not exist.
+     * Adds a given [subtype] to the subtype list, if it does not exist, and activates it.
      *
      * @param subtype The subtype which should be added.
      * @return True if the subtype was added, false otherwise. A return value of false indicates
@@ -101,8 +100,31 @@ class SubtypeManager(context: Context) {
             return false
         }
         val newSubtypeList = subtypeList + subtypeToAdd
-        persistNewSubtypeList(newSubtypeList)
+        subtypes = newSubtypeList
+        activeSubtype = subtypeToAdd
+        scope.launch {
+            prefs.localization.activeSubtypeId.set(subtypeToAdd.id)
+            prefs.localization.subtypes.set(SubtypeJsonConfig.encodeToString(newSubtypeList))
+        }
         return true
+    }
+
+    /**
+     * Replaces the entire configured subtype list with a single [subtype] and activates it.
+     * Useful for setting a sole/unique keyboard language (e.g., Spanish only).
+     */
+    fun setOnlySubtype(subtype: Subtype) {
+        val soleSubtype = subtype.copy(
+            id = System.currentTimeMillis(),
+            secondaryLocales = emptyList(),
+        )
+        val newSubtypeList = listOf(soleSubtype)
+        subtypes = newSubtypeList
+        activeSubtype = soleSubtype
+        scope.launch {
+            prefs.localization.activeSubtypeId.set(soleSubtype.id)
+            prefs.localization.subtypes.set(SubtypeJsonConfig.encodeToString(newSubtypeList))
+        }
     }
 
     /**
@@ -133,6 +155,10 @@ class SubtypeManager(context: Context) {
                     subtype
                 }
             }
+            subtypes = newSubtypeList
+            if (activeSubtype.id == subtypeToModify.id) {
+                activeSubtype = subtypeToModify
+            }
             persistNewSubtypeList(newSubtypeList)
         }
     }
@@ -145,7 +171,7 @@ class SubtypeManager(context: Context) {
      */
     fun removeSubtype(subtypeToRemove: Subtype) {
         val subtypeList = subtypes
-        val indexToRemove = subtypeList.indexOf(subtypeToRemove)
+        val indexToRemove = subtypeList.indexOfFirst { it.id == subtypeToRemove.id }
         if (indexToRemove in subtypeList.indices) {
             val newSubtypeList = subtypeList.mapIndexedNotNull { n, subtype ->
                 if (n != indexToRemove) {
@@ -154,6 +180,7 @@ class SubtypeManager(context: Context) {
                     null
                 }
             }
+            subtypes = newSubtypeList
             persistNewSubtypeList(newSubtypeList)
             evaluateActiveSubtype(newSubtypeList)
         }

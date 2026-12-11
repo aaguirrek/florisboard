@@ -1,5 +1,5 @@
 /*
- * Copyright (C) 2021-2025 The FlorisBoard Contributors
+ * Copyright (C) 2021-2026 The FlorisBoard Contributors
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -20,8 +20,13 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Shapes
 import androidx.compose.ui.unit.dp
 
+// 100% Windows Phone 8.1 Metro: sharp 0.dp corners everywhere
+private val SharpCornerShape = RoundedCornerShape(0.dp)
+
 val Shapes = Shapes(
-    small = RoundedCornerShape(4.dp),
-    medium = RoundedCornerShape(4.dp),
-    large = RoundedCornerShape(0.dp),
+    extraSmall = SharpCornerShape,
+    small = SharpCornerShape,
+    medium = SharpCornerShape,
+    large = SharpCornerShape,
+    extraLarge = SharpCornerShape,
 )

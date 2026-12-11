@@ -108,8 +108,9 @@ class EmojiSuggestionProvider(private val context: Context) : SuggestionProvider
     }
 
     private fun activeLocalesFor(subtype: Subtype): List<FlorisLocale> {
-        return (subtype.locales() + listOf(FlorisLocale.from("es"), FlorisLocale.ENGLISH))
+        return subtype.locales()
             .distinctBy { it.languageTag().lowercase() }
+            .ifEmpty { listOf(FlorisLocale.ENGLISH) }
     }
 
     private fun extractQueryToken(content: K3Content): String? {

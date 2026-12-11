@@ -143,8 +143,11 @@ fun PreviewKeyboardField(
                 singleLine = true,
                 shape = RectangleShape,
                 colors = TextFieldDefaults.colors(
-                    focusedIndicatorColor = Color.Transparent,
-                    unfocusedIndicatorColor = Color.Transparent,
+                    focusedContainerColor = androidx.compose.material3.MaterialTheme.colorScheme.background,
+                    unfocusedContainerColor = androidx.compose.material3.MaterialTheme.colorScheme.background,
+                    disabledContainerColor = androidx.compose.material3.MaterialTheme.colorScheme.background,
+                    focusedIndicatorColor = androidx.compose.material3.MaterialTheme.colorScheme.primary,
+                    unfocusedIndicatorColor = androidx.compose.material3.MaterialTheme.colorScheme.outline,
                     disabledIndicatorColor = Color.Transparent,
                 ),
             )

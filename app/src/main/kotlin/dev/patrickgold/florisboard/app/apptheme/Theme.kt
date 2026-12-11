@@ -34,35 +34,57 @@ import dev.patrickgold.jetpref.datastore.model.collectAsState
 import org.florisboard.lib.snygg.color.neutralDynamicColorScheme
 import org.florisboard.lib.snygg.color.systemAccentOrDefault
 
+private val Wp81CobaltAccent = Color(0xFF0050EF)
+
 @Composable
 fun getColorScheme(
     theme: AppTheme,
 ): ColorScheme {
     val prefs by FlorisPreferenceStore
     val accentColor by prefs.other.accentColor.collectAsState()
-    val seedColor = systemAccentOrDefault(accentColor)
+    val rawAccent = systemAccentOrDefault(accentColor)
+    val wpAccent = if (accentColor == Color.Unspecified) Wp81CobaltAccent else rawAccent
     val isDark = theme.isDark || theme.isAuto && isSystemInDarkTheme()
-    val isAmoled = theme.isAmoled && isDark
+    val canvas = if (isDark) Color.Black else Color.White
+    val onCanvas = if (isDark) Color.White else Color.Black
+    val mutedText = if (isDark) Color(0xFF9E9E9E) else Color(0xFF666666)
+    val subtleSurface = if (isDark) Color(0xFF141414) else Color(0xFFF2F2F2)
+    val outline = if (isDark) Color(0xFF333333) else Color(0xFFCCCCCC)
 
     return neutralDynamicColorScheme(
-        primary = seedColor,
+        primary = wpAccent,
         isDark = isDark,
-        isAmoled = theme.isAmoled,
+        isAmoled = isDark,
         style = PaletteStyle.TonalSpot,
         specVersion = ColorSpec.SpecVersion.SPEC_2025,
         modifyColorScheme = { scheme ->
+            // 100% Windows Phone 8.1 Metro: pure black/white canvas, pure accent color, zero grey card blobs
             scheme.copy(
-                surfaceContainer = when {
-                    isAmoled -> Color.Black
-                    else -> scheme.surfaceContainer
-                },
-                surface = when {
-                    isAmoled -> scheme.surfaceContainer
-                    isDark -> scheme.surfaceContainerHighest
-                    else -> scheme.surface
-                },
+                primary = wpAccent,
+                onPrimary = Color.White,
+                primaryContainer = wpAccent,
+                onPrimaryContainer = Color.White,
+                secondary = wpAccent,
+                onSecondary = Color.White,
+                secondaryContainer = subtleSurface,
+                onSecondaryContainer = onCanvas,
+                tertiary = wpAccent,
+                onTertiary = Color.White,
+                background = canvas,
+                onBackground = onCanvas,
+                surface = canvas,
+                onSurface = onCanvas,
+                surfaceVariant = canvas,
+                onSurfaceVariant = mutedText,
+                surfaceContainerLowest = canvas,
+                surfaceContainerLow = canvas,
+                surfaceContainer = canvas,
+                surfaceContainerHigh = canvas,
+                surfaceContainerHighest = subtleSurface,
+                outline = outline,
+                outlineVariant = outline,
             )
-        }
+        },
     )
 }
 
@@ -85,6 +107,7 @@ fun FlorisAppTheme(
     MaterialTheme(
         colorScheme = colorScheme,
         typography = Typography,
+        shapes = Shapes,
         content = content,
     )
 }

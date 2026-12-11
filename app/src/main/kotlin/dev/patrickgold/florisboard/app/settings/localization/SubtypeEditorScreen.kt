@@ -48,9 +48,10 @@ import dev.patrickgold.jetpref.datastore.ui.Preference
 import org.florisboard.lib.compose.stringRes
 
 private val CommonLocales = listOf(
-    FlorisLocale.from("en", "US"),
-    FlorisLocale.from("es", "ES"),
     FlorisLocale.from("es", "PE"),
+    FlorisLocale.from("es", "ES"),
+    FlorisLocale.from("es", "MX"),
+    FlorisLocale.from("en", "US"),
     FlorisLocale.from("pt", "BR"),
     FlorisLocale.from("fr", "FR"),
     FlorisLocale.from("de", "DE"),
@@ -64,8 +65,14 @@ fun SubtypeEditorScreen(id: Long?) {
     val subtypeManager by context.subtypeManager()
 
     val existingSubtype = remember(id) { id?.let { subtypeManager.getSubtypeById(it) } }
+    val defaultLocale = remember {
+        val sys = FlorisLocale.default()
+        CommonLocales.firstOrNull { it.languageTag().equals(sys.languageTag(), ignoreCase = true) }
+            ?: CommonLocales.firstOrNull { it.language.equals(sys.language, ignoreCase = true) }
+            ?: FlorisLocale.from("es", "ES")
+    }
     var selectedLocale by remember(existingSubtype) {
-        mutableStateOf(existingSubtype?.primaryLocale ?: FlorisLocale.ENGLISH)
+        mutableStateOf(existingSubtype?.primaryLocale ?: defaultLocale)
     }
     var secondaryLocales by remember(existingSubtype) {
         mutableStateOf(existingSubtype?.secondaryLocales?.toSet() ?: emptySet())
@@ -97,10 +104,15 @@ fun SubtypeEditorScreen(id: Long?) {
         ScrollableScreenColumn(contentPadding) {
             SegmentedListColumn(title = stringRes(R.string.settings__localization__subtype_locale)) {
                 CommonLocales.forEachIndexed { index, locale ->
+                    val layout = layoutLabelForLocale(locale.language)
                     Preference(
                         shapes = ListItemDefaults.segmentedShapes(index, CommonLocales.size),
                         title = locale.displayName(),
-                        summary = if (locale == selectedLocale) "Selected (${locale.languageTag()})" else locale.languageTag(),
+                        summary = if (locale == selectedLocale) {
+                            "✓ $layout (${locale.languageTag()})"
+                        } else {
+                            "$layout (${locale.languageTag()})"
+                        },
                         onClick = {
                             selectedLocale = locale
                             secondaryLocales = secondaryLocales - locale
@@ -112,7 +124,7 @@ fun SubtypeEditorScreen(id: Long?) {
             val availableSecondary = remember(selectedLocale) {
                 CommonLocales.filter { it != selectedLocale }
             }
-            SegmentedListColumn(title = "Secondary languages (Multilingual)") {
+            SegmentedListColumn(title = "Secondary languages (Optional multilingual)") {
                 availableSecondary.forEachIndexed { index, locale ->
                     val enabled = locale in secondaryLocales
                     Preference(
@@ -130,10 +142,27 @@ fun SubtypeEditorScreen(id: Long?) {
                 }
             }
 
+            Button(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 8.dp),
+                onClick = {
+                    val sole = Subtype.DEFAULT.copy(
+                        id = System.currentTimeMillis(),
+                        primaryLocale = selectedLocale,
+                        secondaryLocales = emptyList(),
+                    )
+                    subtypeManager.setOnlySubtype(sole)
+                    navController.popBackStack()
+                },
+            ) {
+                Text("Use ${selectedLocale.displayName()} as only language")
+            }
+
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 16.dp),
+                    .padding(horizontal = 16.dp, vertical = 8.dp),
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 OutlinedButton(

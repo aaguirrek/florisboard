@@ -17,18 +17,21 @@
 package dev.patrickgold.florisboard.app.components
 
 import android.app.Activity
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.MediumFlexibleTopAppBar
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBarColors
@@ -40,14 +43,16 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import dev.patrickgold.florisboard.app.FlorisPreferenceModel
 import dev.patrickgold.florisboard.app.FlorisPreferenceStore
 import dev.patrickgold.florisboard.app.LocalNavController
@@ -70,33 +75,35 @@ fun FlorisScreenNg(
 ) {
     val navController = LocalNavController.current
     val previewFieldController = LocalPreviewFieldController.current
-    val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
+    val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior()
 
     SideEffect {
         previewFieldController.isVisible = previewFieldVisible
     }
 
     Scaffold(
-        modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
         topBar = {
             FlorisAppBar(
-                title,
-                (@Composable {
-                    FilledTonalIconButton(
+                title = title,
+                navigationIcon = (@Composable {
+                    IconButton(
                         onClick = navigationIconOnClick ?: { navController.popBackStack(); Unit },
-                        modifier = Modifier.padding(start = 8.dp, end = 4.dp),
-                        colors = IconButtonDefaults.filledTonalIconButtonColors(
-                            containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
-                        ),
-                        content = { Icon(navigationIcon, null) },
-                    )
+                        modifier = Modifier.size(36.dp),
+                    ) {
+                        Icon(
+                            imageVector = navigationIcon,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onBackground,
+                        )
+                    }
                 }).takeIf { navigationIconVisible },
-                actions,
-                scrollBehavior,
-            ) },
+                actions = actions,
+                scrollBehavior = scrollBehavior,
+            )
+        },
         bottomBar = bottomBar,
         floatingActionButton = fab,
-        containerColor = MaterialTheme.colorScheme.surfaceContainer,
+        containerColor = MaterialTheme.colorScheme.background,
         content = content,
     )
 }
@@ -108,23 +115,47 @@ fun FlorisAppBar(
     actions: @Composable RowScope.() -> Unit = { },
     scrollBehavior: TopAppBarScrollBehavior,
     colors: TopAppBarColors = TopAppBarDefaults.topAppBarColors(
-        containerColor = MaterialTheme.colorScheme.surfaceContainer,
-        scrolledContainerColor = MaterialTheme.colorScheme.surfaceContainer,
+        containerColor = MaterialTheme.colorScheme.background,
+        scrolledContainerColor = MaterialTheme.colorScheme.background,
     ),
 ) {
-    MediumFlexibleTopAppBar(
-        navigationIcon = navigationIcon ?: {},
-        title = {
+    // 100% Windows Phone 8.1 Metro header: frameless pure canvas, uppercase eyebrow + large light title
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(MaterialTheme.colorScheme.background)
+            .statusBarsPadding()
+            .padding(start = 16.dp, end = 12.dp, top = 8.dp, bottom = 10.dp),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (navigationIcon != null) {
+                navigationIcon()
+            }
             Text(
-                text = title,
-                overflow = TextOverflow.Ellipsis,
-                maxLines = 1,
+                text = "FLORISBOARD",
+                color = MaterialTheme.colorScheme.primary,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.SemiBold,
+                letterSpacing = 1.2.sp,
+                modifier = Modifier.padding(start = if (navigationIcon != null) 4.dp else 0.dp),
             )
-        },
-        actions = { Row(Modifier.padding(end = 8.dp), content = actions) },
-        colors = colors,
-        scrollBehavior = scrollBehavior,
-    )
+            Spacer(modifier = Modifier.weight(1f))
+            Row(verticalAlignment = Alignment.CenterVertically, content = actions)
+        }
+        Text(
+            text = title.lowercase(),
+            color = MaterialTheme.colorScheme.onBackground,
+            fontSize = 34.sp,
+            fontWeight = FontWeight.Light,
+            letterSpacing = (-0.5).sp,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(top = 2.dp),
+        )
+    }
 }
 
 @Composable
@@ -175,11 +206,16 @@ private class FlorisScreenScopeImpl : FlorisScreenScope {
     private var fab: FlorisScreenFab = @Composable { }
     private var navigationIcon: FlorisScreenNavigationIcon = {
         val navController = LocalNavController.current
-        FilledTonalIconButton(
+        IconButton(
             onClick = { navController.popBackStack() },
-            modifier = Modifier.padding(start = 8.dp, end = 4.dp),
-            content = { Icon(Icons.AutoMirrored.Filled.ArrowBack, null) },
-        )
+            modifier = Modifier.size(36.dp),
+        ) {
+            Icon(
+                imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onBackground,
+            )
+        }
     }
 
     override fun actions(actions: FlorisScreenActions) {
@@ -223,10 +259,10 @@ private class FlorisScreenScopeImpl : FlorisScreenScope {
         val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior()
 
         Scaffold(
-            modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
             topBar = { FlorisAppBar(title, navigationIcon.takeIf { navigationIconVisible }, actions, scrollBehavior) },
             bottomBar = bottomBar,
             floatingActionButton = fab,
+            containerColor = MaterialTheme.colorScheme.background,
         ) { innerPadding ->
             val scrollModifier = if (scrollable) {
                 Modifier.florisVerticalScroll()

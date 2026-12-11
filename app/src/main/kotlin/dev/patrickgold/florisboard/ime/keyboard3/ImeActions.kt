@@ -53,6 +53,7 @@ object ImeActions {
     val ShowMediaPanel = flAction("show_media_panel")
     val ShowClipboardPanel = flAction("show_clipboard_panel")
     val ShowTextEditPanel = flAction("show_text_edit_panel")
+    val ShowWritingAssistPanel = flAction("show_writing_assist_panel")
 
     val MoveCursorStartOfLine = flAction("move_cursor_start_of_line")
     val MoveCursorEndOfLine = flAction("move_cursor_end_of_line")
@@ -96,6 +97,7 @@ object ImeActions {
         ShowMediaPanel,
         ShowClipboardPanel,
         ShowTextEditPanel,
+        ShowWritingAssistPanel,
         Settings,
         Undo,
         Redo,

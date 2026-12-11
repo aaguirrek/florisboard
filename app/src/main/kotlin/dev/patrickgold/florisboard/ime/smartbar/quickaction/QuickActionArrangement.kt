@@ -97,6 +97,7 @@ data class QuickActionArrangement(
                 QuickAction.InsertK3Descriptor(ImeActions.Redo),
                 QuickAction.InsertK3Descriptor(ImeActions.ShowClipboardPanel),
                 QuickAction.InsertK3Descriptor(ImeActions.ShowTextEditPanel),
+                QuickAction.InsertK3Descriptor(ImeActions.ShowWritingAssistPanel),
                 QuickAction.InsertK3Descriptor(ImeActions.Settings),
                 QuickAction.InsertK3Descriptor(ImeActions.ShowMediaPanel),
                 QuickAction.InsertK3Descriptor(ImeActions.ToggleCompactLayout),

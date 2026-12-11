@@ -21,7 +21,8 @@ enum class ImeUiMode(val value: Int) {
     MEDIA(1),
     CLIPBOARD(2),
     TEXT_EDIT(3),
-    VOICE(4);
+    VOICE(4),
+    WRITING_ASSIST(5);
 
     companion object {
         fun fromInt(int: Int) = entries.firstOrNull { it.value == int } ?: TEXT

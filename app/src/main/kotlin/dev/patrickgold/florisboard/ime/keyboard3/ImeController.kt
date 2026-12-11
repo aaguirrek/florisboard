@@ -500,6 +500,16 @@ class ImeController(
                         flags = state.flags.withImeUiMode(nextMode),
                     )
                 }
+                ImeActions.ShowWritingAssistPanel -> {
+                    val nextMode = if (state.flags.imeUiMode == ImeUiMode.WRITING_ASSIST) {
+                        ImeUiMode.TEXT
+                    } else {
+                        ImeUiMode.WRITING_ASSIST
+                    }
+                    state = state.copy(
+                        flags = state.flags.withImeUiMode(nextMode),
+                    )
+                }
                 ImeActions.Undo -> state.editor.performUndo()
                 ImeActions.Redo -> state.editor.performRedo()
                 ImeActions.Settings -> FlorisImeService.launchSettings()
@@ -718,6 +728,68 @@ class ImeController(
                 return true
             }
             return false
+        }
+
+        fun replaceActiveText(replacement: String): Boolean {
+            if (replacement.isEmpty() || state.editor.info.isRawInputEditor) return false
+            val content = state.content
+            if (content.selection.isNotCollapsed()) {
+                val replaceStart = content.selection.min
+                val replaceEnd = content.selection.max
+                val newCursor = replaceStart + replacement.length
+                val newSelection = K3TextRange(newCursor, newCursor)
+                val updatedBefore = content.surroundingText.textBefore + replacement
+                state = state.copy(
+                    content = content.copy(
+                        selection = newSelection,
+                        composition = null,
+                        surroundingText = content.surroundingText.copy(
+                            textBefore = updatedBefore,
+                            textSelected = "",
+                        ),
+                    ),
+                )
+                expectedContentQueue.push(state.content)
+                state.editor.replaceText(
+                    range = replaceStart until replaceEnd,
+                    text = replacement,
+                    newSelection = newSelection,
+                    newComposition = null,
+                )
+                reevaluateInputShiftState()
+                return true
+            }
+
+            val textBefore = content.surroundingText.textBefore
+            if (textBefore.isEmpty()) {
+                emitText(replacement.asK3String())
+                return true
+            }
+            val cursor = content.selection.start
+            val lenToReplace = textBefore.length.coerceAtMost(cursor)
+            val replaceStart = cursor - lenToReplace
+            val newCursor = replaceStart + replacement.length
+            val newSelection = K3TextRange(newCursor, newCursor)
+            val updatedBefore = textBefore.dropLast(lenToReplace) + replacement
+            state = state.copy(
+                content = content.copy(
+                    selection = newSelection,
+                    composition = null,
+                    surroundingText = content.surroundingText.copy(
+                        textBefore = updatedBefore,
+                        textSelected = "",
+                    ),
+                ),
+            )
+            expectedContentQueue.push(state.content)
+            state.editor.replaceText(
+                range = replaceStart until cursor,
+                text = replacement,
+                newSelection = newSelection,
+                newComposition = null,
+            )
+            reevaluateInputShiftState()
+            return true
         }
 
         fun emitCompletion(candidate: SuggestionCandidate): Boolean {

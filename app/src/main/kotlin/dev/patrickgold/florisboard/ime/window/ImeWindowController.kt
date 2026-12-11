@@ -322,6 +322,24 @@ class ImeWindowController(
             }
         }
 
+        fun splitLayout() {
+            updateWindowConfig { config ->
+                config.copy(
+                    mode = ImeWindowMode.FIXED,
+                    fixedMode = ImeWindowMode.Fixed.THUMBS,
+                )
+            }
+        }
+
+        fun mergeLayout() {
+            updateWindowConfig { config ->
+                config.copy(
+                    mode = ImeWindowMode.FIXED,
+                    fixedMode = ImeWindowMode.Fixed.NORMAL,
+                )
+            }
+        }
+
         private inline fun doCompactLayout(
             crossinline updateProps: (ImeWindowProps.Fixed) -> ImeWindowProps.Fixed,
         ) {

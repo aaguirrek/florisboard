@@ -230,4 +230,24 @@ class ImeWindowControllerActionsTest : FunSpec({
             }
         }
     }
+
+    test("splitLayout() and mergeLayout()") {
+        checkAll(Arb.rootInsets()) { rootInsets ->
+            val prefs by jetprefDataStoreOf(FlorisPreferenceModel::class)
+            val windowController = ImeWindowController(prefs, backgroundScope)
+
+            windowController.activeWindowSpec.test {
+                skipItems(1)
+                windowController.updateRootInsets(rootInsets)
+                skipItems(1)
+                windowController.actions.splitLayout()
+                val splitSpec = awaitItem()
+                (splitSpec as ImeWindowSpec.Fixed).fixedMode shouldBe ImeWindowMode.Fixed.THUMBS
+
+                windowController.actions.mergeLayout()
+                val mergedSpec = awaitItem()
+                mergedSpec.shouldBeFixedNormal()
+            }
+        }
+    }
 })

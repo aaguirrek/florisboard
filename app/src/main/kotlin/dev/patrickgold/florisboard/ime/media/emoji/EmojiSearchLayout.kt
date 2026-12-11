@@ -62,12 +62,10 @@ import org.k3lp.runtime.K3SurroundingText
 import org.k3lp.runtime.K3TextRange
 import java.lang.ref.WeakReference
 
-// TODO: this is a proff-of-concept / feasibility check for in-ime-ui text fields
-//  a proper nice UX for this layout and official release with follow in a separate PR
-//  See: https://github.com/florisboard/florisboard/issues/45
 @Composable
 fun EmojiSearchLayout(
     modifier: Modifier = Modifier,
+    onClose: (() -> Unit)? = null,
 ) {
     val context = LocalContext.current
     val imeController = LocalImeController.current
@@ -118,7 +116,11 @@ fun EmojiSearchLayout(
     val searchQuery = editor.value
     var searchResults by remember { mutableStateOf(emptyList<Emoji>()) }
     LaunchedEffect(emojiData, searchQuery) {
-        searchResults = emojis.searchByInput(searchQuery.text, 10)
+        searchResults = if (searchQuery.text.isBlank()) {
+            emojis.take(16)
+        } else {
+            emojis.searchByInput(searchQuery.text, 24)
+        }
     }
 
     SnyggColumn(
@@ -126,43 +128,66 @@ fun EmojiSearchLayout(
         modifier = modifier
             .fillMaxWidth(),
     ) {
-        BasicTextField(
-            modifier = Modifier
-                .fillMaxWidth(),
-            value = editor.value,
-            minLines = 3,
-            maxLines = 3,
-            onValueChange = { newValue ->
-                scope.launch {
-                    inputMethod.updateState {
-                        editor.value = newValue
-                        resetContent(
-                            newSelection = newValue.selection.toK3TextRange(),
-                            newSurrounding = newValue.getSurroundingText(50, 10),
-                        )
-                    }
-                }
-            },
-            keyboardOptions = KeyboardOptions(
-                showKeyboardOnFocus = null,
-            ),
-            textStyle = TextStyle(color = Color.Black),
-        )
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(40.dp),
+                .height(44.dp),
         ) {
             SnyggButton(
                 onClick = {
-                    imeController.updateStateBlocking {
-                        emitDescriptor(ImeActions.ShowTextPanel)
+                    if (onClose != null) {
+                        onClose()
+                    } else {
+                        imeController.updateStateBlocking {
+                            emitDescriptor(ImeActions.ShowTextPanel)
+                        }
                     }
                 }
             ) {
-                SnyggText(text = "BACK")
+                SnyggText(text = "←")
             }
-            searchResults.forEach { emoji ->
+            BasicTextField(
+                modifier = Modifier
+                    .weight(1f),
+                value = editor.value,
+                singleLine = true,
+                onValueChange = { newValue ->
+                    scope.launch {
+                        inputMethod.updateState {
+                            editor.value = newValue
+                            resetContent(
+                                newSelection = newValue.selection.toK3TextRange(),
+                                newSurrounding = newValue.getSurroundingText(50, 10),
+                            )
+                        }
+                    }
+                },
+                keyboardOptions = KeyboardOptions(
+                    showKeyboardOnFocus = null,
+                ),
+                textStyle = TextStyle(color = Color.Gray),
+            )
+            if (editor.value.text.isNotEmpty()) {
+                SnyggButton(
+                    onClick = {
+                        editor.value = TextFieldValue()
+                        scope.launch {
+                            inputMethod.updateState {
+                                resetContent()
+                            }
+                        }
+                    }
+                ) {
+                    SnyggText(text = "✕")
+                }
+            }
+        }
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(44.dp),
+        ) {
+            searchResults.take(12).forEach { emoji ->
                 EmojiText(
                     modifier = Modifier.clickable {
                         imeController.updateStateBlocking {

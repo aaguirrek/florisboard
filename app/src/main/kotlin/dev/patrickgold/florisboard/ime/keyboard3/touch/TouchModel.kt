@@ -127,6 +127,27 @@ class TouchKey(
     val isSuitableForPopup: Boolean
         get() = isSuitableForSimplePopup || isSuitableForExtendedPopup
 
+    fun withBoundsAndHitbox(bounds: Rect, hitbox: Rect): TouchKey {
+        return TouchKey(
+            bounds = bounds,
+            hitbox = hitbox,
+            display = display,
+            attrs = attrs,
+            flick = flick,
+            isShiftKey = isShiftKey,
+            isRepeatable = isRepeatable,
+            isSuitableForSpaceBarDisplayOverride = isSuitableForSpaceBarDisplayOverride,
+            isSuitableForSimplePopup = isSuitableForSimplePopup,
+            isSuitableForExtendedPopup = isSuitableForExtendedPopup,
+            extendedPopupKeys = extendedPopupKeys,
+            longPressKeyHint = longPressKeyHint,
+            longPressKeyHintPlacement = longPressKeyHintPlacement,
+            shouldOverrideDisplayWithMultiTapKeys = shouldOverrideDisplayWithMultiTapKeys,
+            shouldHighlightPendingMultiTapKey = shouldHighlightPendingMultiTapKey,
+            multiTapKeys = multiTapKeys,
+        )
+    }
+
     companion object {
         val FnKeyId = K3KeyId("fn-key")
     }
@@ -258,6 +279,7 @@ private fun computeTouchKeyboard(
                     mayGrowKeys && !mayStretchKeys -> (1f - keyWidthSum) / 2
                     else -> 0f
                 }
+                val rowTouchKeys = mutableListOf<TouchKey>()
                 for ((i, key) in row.withIndex()) {
                     val isFnKey = key.id == TouchKey.FnKeyId
                     val keyWidthPx = keyWidths[i]
@@ -364,8 +386,13 @@ private fun computeTouchKeyboard(
                         shouldHighlightPendingMultiTapKey = options.multiTapHighlightEnabled,
                         multiTapKeys = multiTapKeys,
                     )
-                    touchKeys.add(touchKey)
+                    rowTouchKeys.add(touchKey)
                     currentX += keyWidthPx
+                }
+                if (options.splitLayout && rowTouchKeys.size >= 2) {
+                    touchKeys.addAll(applySplitBoundsToRow(rowTouchKeys))
+                } else {
+                    touchKeys.addAll(rowTouchKeys)
                 }
                 currentY += keyHeight
             }
@@ -379,6 +406,62 @@ private fun computeTouchKeyboard(
         rowCount = rowCount,
         minDeviceWidthMm = layersGroup.minDeviceWidth,
     )
+}
+
+internal fun applySplitBoundsToRow(
+    rowKeys: List<TouchKey>,
+    halfWidth: Float = 0.42f,
+): List<TouchKey> {
+    if (rowKeys.size < 2) return rowKeys
+    val splitIdx = rowKeys.indexOfFirst { it.bounds.center.x >= 0.5f }
+        .let { idx -> if (idx <= 0) rowKeys.size / 2 else idx.coerceIn(1, rowKeys.size - 1) }
+
+    val leftKeys = rowKeys.subList(0, splitIdx)
+    val rightKeys = rowKeys.subList(splitIdx, rowKeys.size)
+
+    val leftStart = leftKeys.first().bounds.left
+    val leftEnd = leftKeys.last().bounds.right
+    val leftSpan = (leftEnd - leftStart).coerceAtLeast(1e-4f)
+    val leftScale = halfWidth / leftSpan
+
+    val rightStart = rightKeys.first().bounds.left
+    val rightEnd = rightKeys.last().bounds.right
+    val rightSpan = (rightEnd - rightStart).coerceAtLeast(1e-4f)
+    val rightOffset = 1f - halfWidth
+    val rightScale = halfWidth / rightSpan
+
+    val result = ArrayList<TouchKey>(rowKeys.size)
+    for ((idx, key) in leftKeys.withIndex()) {
+        val newLeft = (key.bounds.left - leftStart) * leftScale
+        val newWidth = key.bounds.width * leftScale
+        val newBounds = Rect(
+            offset = Offset(newLeft, key.bounds.top),
+            size = Size(newWidth, key.bounds.height),
+        )
+        val hbLeft = if (idx == 0) 0f else newLeft
+        val hbRight = if (idx == leftKeys.lastIndex) 0.5f else newLeft + newWidth
+        val newHitbox = Rect(
+            offset = Offset(hbLeft, key.bounds.top),
+            size = Size((hbRight - hbLeft).coerceAtLeast(0f), key.bounds.height),
+        )
+        result.add(key.withBoundsAndHitbox(newBounds, newHitbox))
+    }
+    for ((idx, key) in rightKeys.withIndex()) {
+        val newLeft = rightOffset + (key.bounds.left - rightStart) * rightScale
+        val newWidth = key.bounds.width * rightScale
+        val newBounds = Rect(
+            offset = Offset(newLeft, key.bounds.top),
+            size = Size(newWidth, key.bounds.height),
+        )
+        val hbLeft = if (idx == 0) 0.5f else newLeft
+        val hbRight = if (idx == rightKeys.lastIndex) 1f else newLeft + newWidth
+        val newHitbox = Rect(
+            offset = Offset(hbLeft, key.bounds.top),
+            size = Size((hbRight - hbLeft).coerceAtLeast(0f), key.bounds.height),
+        )
+        result.add(key.withBoundsAndHitbox(newBounds, newHitbox))
+    }
+    return result
 }
 
 private fun computeKeyDisplay(model: K3Model, key: K3Key): K3StringOrDescriptor {

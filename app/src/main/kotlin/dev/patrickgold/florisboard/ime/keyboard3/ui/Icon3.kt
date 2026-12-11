@@ -42,12 +42,15 @@ import androidx.compose.material.icons.filled.KeyboardHide
 import androidx.compose.material.icons.filled.KeyboardVoice
 import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.MoreHoriz
+import androidx.compose.material.icons.filled.OpenWith
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.SelectAll
 import androidx.compose.material.icons.filled.SentimentSatisfiedAlt
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.SpaceBar
+import androidx.compose.material.icons.filled.ViewColumn
+import androidx.compose.material.icons.filled.ViewStream
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
@@ -91,7 +94,9 @@ fun Icon3(
     val windowConfig by windowController.activeWindowConfig.collectAsState()
     val windowMode by remember { derivedStateOf { windowConfig.mode } }
 
-    val imageVector = remember(value, imeOptions, inputAttributes, inputShiftState, windowMode) {
+    val isIncognitoMode by remember { derivedStateOf { imeState.flags.isIncognitoMode } }
+
+    val imageVector = remember(value, imeOptions, inputAttributes, inputShiftState, windowMode, isIncognitoMode) {
         when (value) {
             ImeIcons.DragMarker -> {
                 if (debugShowDragAndDropHelpers) Icons.Default.Close else null
@@ -123,7 +128,11 @@ fun Icon3(
                 ImeWindowMode.FIXED -> context.vectorResource(R.drawable.ic_floating_keyboard)
                 ImeWindowMode.FLOATING -> context.vectorResource(R.drawable.ic_floating_keyboard_disable)
             }
-            // TODO incognito mode???
+            ImeIcons.Incognito -> if (isIncognitoMode) {
+                context.vectorResource(R.drawable.ic_incognito)
+            } else {
+                context.vectorResource(R.drawable.ic_incognito_off)
+            }
             // TODO char width/kata/hira icons???
             else -> staticIcon3(value, context)
         }
@@ -155,10 +164,13 @@ fun staticIcon3(value: K3Descriptor, context: Context): ImageVector? {
         ImeIcons.DragMarker -> Icons.Default.Close
         ImeIcons.Enter -> Icons.AutoMirrored.Filled.KeyboardReturn
         ImeIcons.HideKeyboard -> Icons.Default.KeyboardHide
+        ImeIcons.Incognito -> context.vectorResource(R.drawable.ic_incognito)
         ImeIcons.LanguageSwitch -> Icons.Default.Language
         ImeIcons.ClipboardPanel -> Icons.AutoMirrored.Outlined.Assignment
         ImeIcons.MediaPanel -> Icons.Default.SentimentSatisfiedAlt
         ImeIcons.TextPanel -> context.vectorResource(R.drawable.ic_abc)
+        ImeIcons.TextEditPanel -> Icons.Default.OpenWith
+        ImeIcons.MergeLayout -> Icons.Default.ViewStream
         ImeIcons.Noop -> Icons.Default.Close
         ImeIcons.Redo -> Icons.AutoMirrored.Filled.Redo
         ImeIcons.Shift -> context.vectorResource(R.drawable.ic_shift_off)
@@ -170,6 +182,7 @@ fun staticIcon3(value: K3Descriptor, context: Context): ImageVector? {
         ImeIcons.Share -> Icons.Default.Share
         ImeIcons.Settings -> Icons.Default.Settings
         ImeIcons.SpaceBar -> Icons.Default.SpaceBar
+        ImeIcons.SplitLayout -> Icons.Default.ViewColumn
         ImeIcons.ToggleActionsOverflow -> Icons.Default.MoreHoriz
         ImeIcons.ToggleAutocorrect -> Icons.Default.FontDownload
         ImeIcons.ToggleCompactLayout -> context.vectorResource(R.drawable.ic_accessibility_one_handed)

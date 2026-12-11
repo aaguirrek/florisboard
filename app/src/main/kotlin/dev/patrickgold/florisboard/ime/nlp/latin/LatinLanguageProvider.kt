@@ -50,6 +50,23 @@ class LatinLanguageProvider(context: Context) : SpellingProvider, SuggestionProv
             "en" to "ime/dict/data.json",
             "es" to "ime/dict/es.json",
         )
+
+        internal fun resolveActiveLanguagesForSubtypes(
+            subtype: Subtype,
+            configuredSubtypes: List<Subtype>,
+        ): List<String> {
+            val primary = subtype.locales()
+            val extra = if (configuredSubtypes.size > 1) {
+                configuredSubtypes.flatMap { it.locales() }
+            } else {
+                emptyList()
+            }
+            val resolved = (primary + extra)
+                .map { it.language.lowercase() }
+                .filter { it.isNotBlank() }
+                .distinct()
+            return resolved.ifEmpty { listOf("en") }
+        }
     }
 
     private val appContext by context.appContext()
@@ -146,11 +163,12 @@ class LatinLanguageProvider(context: Context) : SpellingProvider, SuggestionProv
                 .map { it.text.toString() to it.confidence }
         }.getOrDefault(emptyList())
 
+        val autocorrectEnabled = runCatching { prefs.correction.autoCorrect.get() }.getOrDefault(false)
         val scored = engine.suggest(
             rawQuery = query,
             maxCandidateCount = maxCandidateCount,
             userDictionaryWords = userDictMatches,
-            autocorrectEnabled = true,
+            autocorrectEnabled = autocorrectEnabled,
             locale = subtype.primaryLocale.base,
             activeLanguages = activeLanguages,
             precedingWords = precedingWords,
@@ -204,10 +222,8 @@ class LatinLanguageProvider(context: Context) : SpellingProvider, SuggestionProv
     }
 
     private fun resolveActiveLanguages(subtype: Subtype): List<String> {
-        val configuredLocales = runCatching { subtypeManager.subtypes.flatMap { it.locales() } }.getOrDefault(emptyList())
-        return (subtype.locales() + configuredLocales + listOf(FlorisLocale.ENGLISH, FlorisLocale.from("es", "ES")))
-            .map { it.language.lowercase() }
-            .distinct()
+        val configuredSubtypes = runCatching { subtypeManager.subtypes }.getOrDefault(emptyList())
+        return resolveActiveLanguagesForSubtypes(subtype, configuredSubtypes)
     }
 
     private fun extractActiveWord(content: K3Content): String {

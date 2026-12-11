@@ -30,6 +30,7 @@ import dev.patrickgold.florisboard.ime.ImeUiMode
 import dev.patrickgold.florisboard.ime.clipboard.ClipboardManager
 import dev.patrickgold.florisboard.ime.clipboard.provider.ClipboardItem
 import dev.patrickgold.florisboard.ime.clipboard.provider.ItemType
+import dev.patrickgold.florisboard.ime.core.SubtypeManager
 import dev.patrickgold.florisboard.ime.editor.FlorisEditorInfo
 import dev.patrickgold.florisboard.ime.editor.ImeOptions
 import dev.patrickgold.florisboard.ime.editor.InputAttributes
@@ -57,7 +58,10 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
@@ -90,6 +94,7 @@ class ImeController(
     val clipboardManager: ClipboardManager, // TODO ClipboardController
     initialState: ImeState = ImeState(),
     val touchModelCache: TouchModelCache = TouchModelCache(),
+    subtypeManager: SubtypeManager? = null,
 ) : K3InputMethod<ImeState, ImeEditor, ImeController.UpdateImeStateScope>(
     initialState = initialState,
 ) {
@@ -149,9 +154,19 @@ class ImeController(
             }
         }
 
-        // TODO proper stateful compilation
-        scope.launch {
-            loadFoundationKeyboard(this@ImeController, storageController.activeStorage.value)
+        if (subtypeManager != null) {
+            scope.launch {
+                subtypeManager.activeSubtypeFlow
+                    .map { it.primaryLocale }
+                    .distinctUntilChanged()
+                    .collectLatest { locale ->
+                        loadFoundationKeyboard(this@ImeController, storageController.activeStorage.value, locale)
+                    }
+            }
+        } else {
+            scope.launch {
+                loadFoundationKeyboard(this@ImeController, storageController.activeStorage.value)
+            }
         }
     }
 
@@ -337,7 +352,8 @@ class ImeController(
             val str = value.toText()
             if (str.length == 1 && str[0] in AUTO_COMMIT_SEPARATORS && !state.editor.info.isRawInputEditor) {
                 val suggestionsEnabled = runCatching { prefs.suggestion.enabled.get() }.getOrDefault(true)
-                val nlpManager = if (suggestionsEnabled) {
+                val autoCorrectEnabled = runCatching { prefs.correction.autoCorrect.get() }.getOrDefault(false)
+                val nlpManager = if (suggestionsEnabled && autoCorrectEnabled) {
                     runCatching { FlorisApplication.getHack().nlpManager.value }.getOrNull()
                 } else null
                 val autoCandidate = nlpManager?.getAutoCommitCandidate()
@@ -543,7 +559,7 @@ class ImeController(
                 }
                 ImeActions.ToggleAutocorrect -> {
                     scope.launch {
-                        prefs.suggestion.enabled.set(!prefs.suggestion.enabled.get())
+                        prefs.correction.autoCorrect.set(!prefs.correction.autoCorrect.get())
                     }
                 }
                 ImeActions.TogglePersonalizedLearning -> {

@@ -46,10 +46,10 @@ fun SegmentedListTitle(
 ) {
     Text(
         modifier = modifier
-            .padding(top = SegmentedListColumnVerticalPadding),
-        text = title,
+            .padding(top = 18.dp, bottom = 4.dp),
+        text = title.lowercase(),
         style = MaterialTheme.typography.titleSmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        color = MaterialTheme.colorScheme.primary,
     )
 }
 
@@ -64,8 +64,8 @@ fun SegmentedListColumn(
     }
     Column(
         modifier = modifier
-            .padding(vertical = SegmentedListColumnVerticalPadding),
-        verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap),
+            .padding(vertical = 2.dp),
+        verticalArrangement = Arrangement.spacedBy(0.dp),
         content = content,
     )
 }

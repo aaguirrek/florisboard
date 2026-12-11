@@ -46,6 +46,18 @@ data class Subtype(
             secondaryLocales = emptyList(),
             nlpProviders = SubtypeNlpProviderMap(),
         )
+
+        /**
+         * Returns a fallback subtype matching the device's system locale when no subtypes are configured.
+         */
+        fun defaultForSystemLocale(): Subtype {
+            val sysLocale = FlorisLocale.default()
+            return if (sysLocale.language.isNotBlank()) {
+                DEFAULT.copy(primaryLocale = sysLocale)
+            } else {
+                DEFAULT
+            }
+        }
     }
 
     /**

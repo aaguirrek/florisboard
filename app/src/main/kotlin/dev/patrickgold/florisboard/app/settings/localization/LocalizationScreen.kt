@@ -19,9 +19,11 @@ package dev.patrickgold.florisboard.app.settings.localization
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.FloatingActionButtonDefaults
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.MutableState
@@ -37,11 +39,12 @@ import androidx.compose.ui.unit.dp
 import dev.patrickgold.florisboard.R
 import dev.patrickgold.florisboard.app.LocalNavController
 import dev.patrickgold.florisboard.app.Routes
+import dev.patrickgold.florisboard.app.components.FlorisScreen
 import dev.patrickgold.florisboard.app.enumDisplayEntriesOf
 import dev.patrickgold.florisboard.ime.core.DisplayLanguageNamesIn
 import dev.patrickgold.florisboard.ime.core.Subtype
-import dev.patrickgold.florisboard.app.components.FlorisScreen
 import dev.patrickgold.florisboard.subtypeManager
+import dev.patrickgold.jetpref.datastore.model.observeAsState
 import dev.patrickgold.jetpref.datastore.ui.ListPreference
 import dev.patrickgold.jetpref.datastore.ui.Preference
 import dev.patrickgold.jetpref.datastore.ui.PreferenceGroup
@@ -59,6 +62,14 @@ internal val SubtypeSaver = Saver<MutableState<Subtype?>, String>(
         mutableStateOf(Json.decodeFromString(it))
     },
 )
+
+internal fun layoutLabelForLocale(language: String): String {
+    return when (language.lowercase()) {
+        "es" -> "QWERTY (Español · ñ)"
+        "de" -> "QWERTZ (Deutsch)"
+        else -> "QWERTY"
+    }
+}
 
 @Composable
 fun LocalizationScreen() = FlorisScreen {
@@ -84,7 +95,7 @@ fun LocalizationScreen() = FlorisScreen {
                     text = stringRes(R.string.settings__localization__subtype_add_title),
                 )
             },
-            shape = FloatingActionButtonDefaults.extendedFabShape,
+            shape = androidx.compose.ui.graphics.RectangleShape,
             onClick = { navController.navigate(Routes.Settings.SubtypeAdd) },
         )
     }
@@ -108,45 +119,44 @@ fun LocalizationScreen() = FlorisScreen {
         )
         PreferenceGroup(title = stringRes(R.string.settings__localization__group_subtypes__label)) {
             val subtypes by subtypeManager.subtypesFlow.collectAsState()
+            val activeSubtype by subtypeManager.activeSubtypeFlow.collectAsState()
+            val displayLanguageNamesIn by prefs.localization.displayLanguageNamesIn.observeAsState()
             if (subtypes.isEmpty()) {
                 FlorisWarningCard(
                     modifier = Modifier.padding(all = 8.dp),
                     text = stringRes(R.string.settings__localization__subtype_no_subtypes_configured_warning),
                 )
             } else {
-                /*
-                val currencySets by keyboardManager.resources.currencySets.collectAsState()
-                val layouts by keyboardManager.resources.layouts.collectAsState()
-                val displayLanguageNamesIn by prefs.localization.displayLanguageNamesIn.collectAsState()
                 for (subtype in subtypes) {
-                    val cMeta = layouts[LayoutType.CHARACTERS]?.get(subtype.layoutMap.characters)
-                    val sMeta = layouts[LayoutType.SYMBOLS]?.get(subtype.layoutMap.symbols)
-                    val currMeta = currencySets[subtype.currencySet]
-                    val summary = stringRes(
-                        id = R.string.settings__localization__subtype_summary,
-                        "characters_name" to (cMeta?.label ?: "null"),
-                        "symbols_name" to (sMeta?.label ?: "null"),
-                        "currency_set_name" to (currMeta?.label ?: "null"),
-                    )
+                    val isActive = subtype.id == activeSubtype.id
+                    val displayName = when (displayLanguageNamesIn) {
+                        DisplayLanguageNamesIn.SYSTEM_LOCALE -> subtype.primaryLocale.displayName()
+                        DisplayLanguageNamesIn.NATIVE_LOCALE -> subtype.primaryLocale.displayName(subtype.primaryLocale)
+                    }
+                    val layoutLabel = layoutLabelForLocale(subtype.primaryLocale.language)
+                    val secondaryPart = if (subtype.secondaryLocales.isNotEmpty()) {
+                        " · +" + subtype.secondaryLocales.joinToString(", ") { it.languageTag() }
+                    } else {
+                        ""
+                    }
+                    val activeBadge = if (isActive) " · ✓" else ""
                     Preference(
-                        title = when (displayLanguageNamesIn) {
-                            DisplayLanguageNamesIn.SYSTEM_LOCALE -> subtype.primaryLocale.displayName()
-                            DisplayLanguageNamesIn.NATIVE_LOCALE -> subtype.primaryLocale.displayName(subtype.primaryLocale)
+                        title = "$displayName$activeBadge",
+                        summary = "$layoutLabel$secondaryPart",
+                        onClick = {
+                            subtypeManager.switchToSubtypeById(subtype.id)
+                            navController.navigate(Routes.Settings.SubtypeEdit(subtype.id))
                         },
-                        summary = summary,
-                        modifier = Modifier.combinedClickable(
-                            onClick = {
-                                navController.navigate(
-                                    Routes.Settings.SubtypeEdit(subtype.id)
+                        trailing = {
+                            IconButton(onClick = { chosenSubtypeToDelete = subtype }) {
+                                Icon(
+                                    imageVector = Icons.Default.Delete,
+                                    contentDescription = stringRes(R.string.action__delete),
                                 )
-                            },
-                            onLongClick = {
-                                chosenSubtypeToDelete = subtype
-                            },
-                        )
+                            }
+                        },
                     )
                 }
-                 */
             }
         }
     }

@@ -22,6 +22,8 @@ import android.text.TextUtils
 import android.view.KeyEvent
 import android.view.inputmethod.InputConnection
 import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.core.content.FileProvider
+import dev.patrickgold.florisboard.BuildConfig
 import dev.patrickgold.florisboard.FlorisApplication
 import dev.patrickgold.florisboard.FlorisImeService
 import dev.patrickgold.florisboard.app.FlorisPreferenceStore
@@ -70,6 +72,7 @@ import org.k3lp.runtime.K3Content
 import org.k3lp.runtime.K3InputMethod
 import org.k3lp.runtime.K3SurroundingText
 import org.k3lp.runtime.K3TextRange
+import java.io.File
 import java.lang.ref.WeakReference
 import kotlin.concurrent.atomics.AtomicReference
 import kotlin.concurrent.atomics.ExperimentalAtomicApi
@@ -687,6 +690,34 @@ class ImeController(
                     )
                 }
             }
+        }
+
+        fun emitMediaFile(
+            file: File,
+            description: String,
+            mimeType: String,
+            fallbackText: String? = null,
+        ): Boolean {
+            if (file.exists()) {
+                val appContext = runCatching { FlorisApplication.getHack() }.getOrNull()
+                if (appContext != null) {
+                    val uri = runCatching {
+                        FileProvider.getUriForFile(
+                            appContext,
+                            "${BuildConfig.APPLICATION_ID}.provider.file",
+                            file,
+                        )
+                    }.getOrNull()
+                    if (uri != null && state.editor.commitMediaContent(uri, description, listOf(mimeType))) {
+                        return true
+                    }
+                }
+            }
+            if (!fallbackText.isNullOrEmpty()) {
+                emitText(fallbackText.asK3String())
+                return true
+            }
+            return false
         }
 
         fun emitCompletion(candidate: SuggestionCandidate): Boolean {

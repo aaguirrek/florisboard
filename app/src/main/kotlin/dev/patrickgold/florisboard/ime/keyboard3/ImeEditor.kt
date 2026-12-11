@@ -19,6 +19,7 @@ package dev.patrickgold.florisboard.ime.keyboard3
 import android.content.ClipDescription
 import android.content.ContentUris
 import android.content.Intent
+import android.net.Uri
 import android.os.SystemClock
 import android.view.KeyCharacterMap
 import android.view.KeyEvent
@@ -116,6 +117,28 @@ open class ImeEditor(
             uri,
             ClipDescription("clipboard media file", mimeTypes.toTypedArray()),
             null,
+        )
+        ic.finishComposingText()
+        val flags = InputConnectionCompat.INPUT_CONTENT_GRANT_READ_URI_PERMISSION
+        return InputConnectionCompat.commitContent(ic, info.base, inputContentInfo, flags, null)
+    }
+
+    fun commitMediaContent(
+        contentUri: Uri,
+        description: String,
+        mimeTypes: List<String>,
+        linkUri: Uri? = null,
+    ): Boolean {
+        val ic = ic.get() ?: return false
+        val acceptedMimes = info.contentMimeTypes
+        val isSupported = acceptedMimes.isNotEmpty() && mimeTypes.any { target ->
+            acceptedMimes.any { pattern -> ClipDescription.compareMimeTypes(target, pattern) }
+        }
+        if (!isSupported) return false
+        val inputContentInfo = InputContentInfoCompat(
+            contentUri,
+            ClipDescription(description, mimeTypes.toTypedArray()),
+            linkUri,
         )
         ic.finishComposingText()
         val flags = InputConnectionCompat.INPUT_CONTENT_GRANT_READ_URI_PERMISSION

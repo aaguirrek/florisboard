@@ -3,4 +3,10 @@
     <cache-path
         name="workspaces"
         path="workspaces/"/>
+    <cache-path
+        name="media_share"
+        path="media_share/"/>
+    <files-path
+        name="stickers"
+        path="stickers/"/>
 </paths>

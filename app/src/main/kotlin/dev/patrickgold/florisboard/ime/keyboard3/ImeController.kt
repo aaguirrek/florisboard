@@ -542,7 +542,16 @@ class ImeController(
                 ImeActions.CompactLayoutToRight -> windowController?.actions?.compactLayoutToRight()
                 ImeActions.SplitLayout -> windowController?.actions?.splitLayout()
                 ImeActions.MergeLayout -> windowController?.actions?.mergeLayout()
-                ImeActions.ExternalVoiceInput -> FlorisImeService.switchToVoiceInputMethod()
+                ImeActions.ExternalVoiceInput -> {
+                    val nextMode = if (state.flags.imeUiMode == ImeUiMode.VOICE) {
+                        ImeUiMode.TEXT
+                    } else {
+                        ImeUiMode.VOICE
+                    }
+                    state = state.copy(
+                        flags = state.flags.withImeUiMode(nextMode),
+                    )
+                }
                 else -> super.emitDescriptor(descriptor)
             }
             reevaluateInputShiftState()

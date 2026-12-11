@@ -20,7 +20,8 @@ enum class ImeUiMode(val value: Int) {
     TEXT(0),
     MEDIA(1),
     CLIPBOARD(2),
-    TEXT_EDIT(3);
+    TEXT_EDIT(3),
+    VOICE(4);
 
     companion object {
         fun fromInt(int: Int) = entries.firstOrNull { it.value == int } ?: TEXT

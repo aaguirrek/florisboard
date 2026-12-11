@@ -17,13 +17,17 @@
 package dev.patrickgold.florisboard.ime.nlp.latin
 
 import android.content.Context
+import dev.patrickgold.florisboard.app.FlorisPreferenceStore
 import dev.patrickgold.florisboard.appContext
 import dev.patrickgold.florisboard.ime.core.Subtype
+import dev.patrickgold.florisboard.ime.dictionary.DictionaryManager
 import dev.patrickgold.florisboard.ime.nlp.SpellingProvider
 import dev.patrickgold.florisboard.ime.nlp.SpellingResult
 import dev.patrickgold.florisboard.ime.nlp.SuggestionCandidate
 import dev.patrickgold.florisboard.ime.nlp.SuggestionProvider
+import dev.patrickgold.florisboard.ime.nlp.WordSuggestionCandidate
 import dev.patrickgold.florisboard.lib.devtools.flogDebug
+import dev.patrickgold.florisboard.lib.devtools.flogError
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.builtins.MapSerializer
@@ -41,39 +45,27 @@ class LatinLanguageProvider(context: Context) : SpellingProvider, SuggestionProv
     }
 
     private val appContext by context.appContext()
-
-    private val wordData = guardedByLock { mutableMapOf<String, Int>() }
+    private val prefs by FlorisPreferenceStore
+    private val engine = LatinNlpEngine()
+    private val loadGuard = guardedByLock { false }
     private val wordDataSerializer = MapSerializer(String.serializer(), Int.serializer())
 
     override val providerId = ProviderId
 
     override suspend fun create() {
-        // Here we initialize our provider, set up all things which are not language dependent.
+        // Engine is lightweight; dictionary data is loaded in preload()
     }
 
     override suspend fun preload(subtype: Subtype) = withContext(Dispatchers.IO) {
-        // Here we have the chance to preload dictionaries and prepare a neural network for a specific language.
-        // Is kept in sync with the active keyboard subtype of the user, however a new preload does not necessary mean
-        // the previous language is not needed anymore (e.g. if the user constantly switches between two subtypes)
-
-        // To read a file from the APK assets the following methods can be used:
-        // appContext.assets.open()
-        // appContext.assets.reader()
-        // appContext.assets.bufferedReader()
-        // appContext.assets.readText()
-        // To copy an APK file/dir to the file system cache (appContext.cacheDir), the following methods are available:
-        // appContext.assets.copy()
-        // appContext.assets.copyRecursively()
-
-        // The subtype we get here contains a lot of data, however we are only interested in subtype.primaryLocale and
-        // subtype.secondaryLocales.
-
-        wordData.withLock { wordData ->
-            if (wordData.isEmpty()) {
-                // Here we use readText() because the test dictionary is a json dictionary
-                val rawData = appContext.assets.readText("ime/dict/data.json")
-                val jsonData = Json.decodeFromString(wordDataSerializer, rawData)
-                wordData.putAll(jsonData)
+        loadGuard.withLock { loaded ->
+            if (!loaded && !engine.isLoaded) {
+                runCatching {
+                    val rawData = appContext.assets.readText("ime/dict/data.json")
+                    val jsonData = Json.decodeFromString(wordDataSerializer, rawData)
+                    engine.loadDictionary(jsonData)
+                }.onFailure { err ->
+                    flogError { "Failed to preload Latin dictionary: $err" }
+                }
             }
         }
     }
@@ -87,14 +79,30 @@ class LatinLanguageProvider(context: Context) : SpellingProvider, SuggestionProv
         allowPossiblyOffensive: Boolean,
         isPrivateSession: Boolean,
     ): SpellingResult {
-        return when (word.lowercase()) {
-            // Use typo for typing errors
-            "typo" -> SpellingResult.typo(arrayOf("typo1", "typo2", "typo3"))
-            // Use grammar error if the algorithm can detect this. On Android 11 and lower grammar errors are visually
-            // marked as typos due to a lack of support
-            "gerror" -> SpellingResult.grammarError(arrayOf("grammar1", "grammar2", "grammar3"))
-            // Use valid word for valid input
-            else -> SpellingResult.validWord()
+        if (!engine.isLoaded) {
+            preload(subtype)
+        }
+        val inUserDict = runCatching {
+            if (prefs.spelling.useUdmEntries.get()) {
+                DictionaryManager.default().spell(word, subtype.primaryLocale)
+            } else {
+                false
+            }
+        }.getOrDefault(false)
+
+        val outcome = engine.spellWord(
+            rawWord = word,
+            maxSuggestionCount = maxSuggestionCount,
+            isInUserDictionary = inUserDict,
+            locale = subtype.primaryLocale.base,
+        )
+        return if (outcome.isValid) {
+            SpellingResult.validWord()
+        } else {
+            SpellingResult.typo(
+                suggestions = outcome.suggestions.toTypedArray(),
+                isHighConfidenceResult = outcome.isHighConfidence,
+            )
         }
     }
 
@@ -105,47 +113,87 @@ class LatinLanguageProvider(context: Context) : SpellingProvider, SuggestionProv
         allowPossiblyOffensive: Boolean,
         isPrivateSession: Boolean,
     ): List<SuggestionCandidate> {
-        return emptyList()
-        /*val word = content.composingText.ifBlank { "next" }
-        val suggestions = buildList {
-            for (n in 0 until maxCandidateCount) {
-                add(WordSuggestionCandidate(
-                    text = "$word$n",
-                    secondaryText = if (n % 2 == 1) "secondary" else null,
-                    confidence = 0.5,
-                    isEligibleForAutoCommit = false,//n == 0 && word.startsWith("auto"),
-                    // We set ourselves as the source provider so we can get notify events for our candidate
-                    sourceProvider = this@LatinLanguageProvider,
-                ))
-            }
+        if (!engine.isLoaded) {
+            preload(subtype)
         }
-        return suggestions*/
+        val query = extractActiveWord(content)
+        if (query.isBlank()) return emptyList()
+
+        val userDictMatches = runCatching {
+            DictionaryManager.default()
+                .queryUserDictionary(query, subtype.primaryLocale)
+                .map { it.text.toString() to it.confidence }
+        }.getOrDefault(emptyList())
+
+        val scored = engine.suggest(
+            rawQuery = query,
+            maxCandidateCount = maxCandidateCount,
+            userDictionaryWords = userDictMatches,
+            autocorrectEnabled = true,
+            locale = subtype.primaryLocale.base,
+        )
+        return scored.map { item ->
+            WordSuggestionCandidate(
+                text = item.word,
+                confidence = item.confidence,
+                isEligibleForAutoCommit = item.isEligibleForAutoCommit,
+                isEligibleForUserRemoval = true,
+                sourceProvider = this@LatinLanguageProvider,
+            )
+        }
     }
 
     override suspend fun notifySuggestionAccepted(subtype: Subtype, candidate: SuggestionCandidate) {
-        // We can use flogDebug, flogInfo, flogWarning and flogError for debug logging, which is a wrapper for Logcat
-        flogDebug { candidate.toString() }
+        flogDebug { "Accepted candidate: $candidate" }
+        engine.recordAcceptedWord(candidate.text.toString(), isPrivateSession = false)
     }
 
     override suspend fun notifySuggestionReverted(subtype: Subtype, candidate: SuggestionCandidate) {
-        flogDebug { candidate.toString() }
+        flogDebug { "Reverted candidate: $candidate" }
     }
 
     override suspend fun removeSuggestion(subtype: Subtype, candidate: SuggestionCandidate): Boolean {
-        flogDebug { candidate.toString() }
-        return false
+        flogDebug { "Removing candidate: $candidate" }
+        return engine.blacklistWord(candidate.text.toString())
     }
 
     override suspend fun getListOfWords(subtype: Subtype): List<String> {
-        return wordData.withLock { it.keys.toList() }
+        if (!engine.isLoaded) {
+            preload(subtype)
+        }
+        return engine.getWords()
     }
 
     override suspend fun getFrequencyForWord(subtype: Subtype, word: String): Double {
-        return wordData.withLock { it.getOrDefault(word, 0) / 255.0 }
+        if (!engine.isLoaded) {
+            preload(subtype)
+        }
+        return engine.getFrequency(word)
     }
 
     override suspend fun destroy() {
-        // Here we have the chance to de-allocate memory and finish our work. However this might never be called if
-        // the app process is killed (which will most likely always be the case).
+        // Nothing to free explicitly; JVM GC handles in-memory maps
+    }
+
+    private fun extractActiveWord(content: K3Content): String {
+        val composing = content.compositionText
+        if (!composing.isNullOrBlank()) {
+            return composing
+        }
+        if (content.selection.isNotCollapsed()) {
+            return ""
+        }
+        val before = content.surroundingText.textBefore
+        if (before.isEmpty()) return ""
+        var start = before.length
+        while (start > 0) {
+            val ch = before[start - 1]
+            if (ch.isLetterOrDigit() || ch == '\'' || ch == '@' || ch == '-' || ch == '_') {
+                start--
+            } else {
+                break
+            }
+        }
+        return if (start < before.length) before.substring(start) else ""
     }
 }

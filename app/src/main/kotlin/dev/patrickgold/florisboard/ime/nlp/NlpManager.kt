@@ -34,6 +34,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
@@ -101,6 +104,31 @@ class NlpManager(context: Context) {
         subtypeManager.activeSubtypeFlow.collectLatestIn(scope) { subtype ->
             preload(subtype)
         }
+        scope.launch {
+            imeController.activeState
+                .map { it.content }
+                .distinctUntilChanged()
+                .collectLatest { content ->
+                    if (isSuggestionOn()) {
+                        suggest(subtypeManager.activeSubtype, content)
+                    } else {
+                        clearSuggestions()
+                    }
+                }
+        }
+    }
+
+    fun isIncognitoActive(): Boolean {
+        return imeController.snapshotState().flags.isIncognitoMode
+    }
+
+    fun notifySuggestionAccepted(candidate: SuggestionCandidate) {
+        if (isIncognitoActive() && candidate !is ClipboardSuggestionCandidate) {
+            return
+        }
+        scope.launch {
+            candidate.sourceProvider?.notifySuggestionAccepted(subtypeManager.activeSubtype, candidate)
+        }
     }
 
     /**
@@ -165,7 +193,7 @@ class NlpManager(context: Context) {
             followingWords = followingWords,
             maxSuggestionCount = maxSuggestionCount,
             allowPossiblyOffensive = !prefs.suggestion.blockPossiblyOffensive.get(),
-            isPrivateSession = false// TODO keyboardManager.activeState.isIncognitoMode,
+            isPrivateSession = isIncognitoActive(),
         )
     }
 
@@ -193,6 +221,7 @@ class NlpManager(context: Context) {
 
     fun suggest(subtype: Subtype, content: K3Content) {
         val reqTime = SystemClock.uptimeMillis()
+        val privateSession = isIncognitoActive()
         scope.launch {
             val emojiSuggestions = when {
                 prefs.emoji.suggestionEnabled.get() -> {
@@ -201,7 +230,7 @@ class NlpManager(context: Context) {
                         content = content,
                         maxCandidateCount = prefs.emoji.suggestionCandidateMaxCount.get(),
                         allowPossiblyOffensive = !prefs.suggestion.blockPossiblyOffensive.get(),
-                        isPrivateSession = false // TODO keyboardManager.activeState.isIncognitoMode,
+                        isPrivateSession = privateSession,
                     )
                 }
                 else -> emptyList()
@@ -216,7 +245,7 @@ class NlpManager(context: Context) {
                         content = content,
                         maxCandidateCount = 8,
                         allowPossiblyOffensive = !prefs.suggestion.blockPossiblyOffensive.get(),
-                        isPrivateSession = false // TODO keyboardManager.activeState.isIncognitoMode,
+                        isPrivateSession = privateSession,
                     )
                 }
             }
@@ -281,7 +310,7 @@ class NlpManager(context: Context) {
                         content = imeController.snapshotState().content,
                         maxCandidateCount = 8,
                         allowPossiblyOffensive = !prefs.suggestion.blockPossiblyOffensive.get(),
-                        isPrivateSession = false // TODO keyboardManager.activeState.isIncognitoMode,
+                        isPrivateSession = isIncognitoActive(),
                     ).ifEmpty {
                         buildList {
                             internalSuggestionsGuard.withLock {

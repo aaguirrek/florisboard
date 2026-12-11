@@ -401,7 +401,11 @@ class ImeController(
                 ImeActions.ShowInputMethodPicker -> FlorisImeService.showImePicker()
                 ImeActions.SwitchToPrevInputMethod -> FlorisImeService.switchToPrevInputMethod()
                 ImeActions.SwitchToNextInputMethod -> FlorisImeService.switchToNextInputMethod()
-                ImeActions.ShowSubtypePicker -> {} // TODO
+                ImeActions.ShowSubtypePicker -> {
+                    state = state.copy(
+                        flags = state.flags.withSubtypeSelectionVisible(!state.flags.isSubtypeSelectionVisible),
+                    )
+                }
                 ImeActions.SwitchToPrevSubtype -> {} // TODO
                 ImeActions.SwitchToNextSubtype -> {} // TODO
                 ImeActions.ToggleActionsEditor -> {
@@ -416,6 +420,17 @@ class ImeController(
                             .withActionsOverflowVisible(!state.flags.isActionsOverflowVisible),
                     )
                 }
+                ImeActions.ToggleAutocorrect -> {
+                    scope.launch {
+                        prefs.suggestion.enabled.set(!prefs.suggestion.enabled.get())
+                    }
+                }
+                ImeActions.TogglePersonalizedLearning -> {
+                    state = state.copy(
+                        flags = state.flags.withIncognitoMode(!state.flags.isIncognitoMode),
+                    )
+                }
+                ImeActions.Delete -> emitForwardDelete()
                 ImeActions.ToggleCompactLayout -> windowController?.actions?.toggleCompactLayout()
                 ImeActions.ToggleFloatingWindow -> windowController?.actions?.toggleFloatingWindow()
                 ImeActions.ToggleResizeMode -> windowController?.editor?.toggleEnabled()
@@ -523,23 +538,56 @@ class ImeController(
         fun emitCompletion(candidate: SuggestionCandidate): Boolean {
             val text = candidate.text.toString()
             if (text.isEmpty() || state.editor.info.isRawInputEditor) return false
-//            val content = activeContent
-//            return if (content.composing.isValid) {
-//                phantomSpace.setActive(showComposingRegion = false, candidate = candidate)
-//                super.finalizeComposingText(text)
-//            } else {
-//                val isPhantomSpaceActive = phantomSpace.determine(text)
-//                phantomSpace.setActive(showComposingRegion = false, candidate = candidate)
-//                return if (isPhantomSpaceActive) {
-//                    super.commitText("$SPACE$text")
-//                } else {
-//                    super.commitText(text)
-//                }.also {
-//                    // handled in finalizeComposingText if content.composing.isValid
-//                    updateLastCommitPosition()
-//                }
-//            }
-            return false
+
+            val content = state.content
+            val textBefore = content.surroundingText.textBefore
+            val textAfter = content.surroundingText.textAfter
+            val appendSpace = textAfter.isEmpty() || !textAfter[0].isWhitespace()
+            val insertion = if (appendSpace) "$text " else text
+
+            val composingLen = content.composition?.let { it.max - it.min }?.takeIf { it > 0 }
+                ?: run {
+                    var start = textBefore.length
+                    while (start > 0) {
+                        val ch = textBefore[start - 1]
+                        if (ch.isLetterOrDigit() || ch == '\'' || ch == '@' || ch == '-' || ch == '_' || ch == ':') {
+                            start--
+                        } else {
+                            break
+                        }
+                    }
+                    textBefore.length - start
+                }
+
+            if (composingLen > 0 && content.selection.isCollapsed()) {
+                val replaceStart = (content.selection.start - composingLen).coerceAtLeast(0)
+                val replaceEnd = content.selection.start
+                val newCursor = replaceStart + insertion.length
+                val newSelection = K3TextRange(newCursor, newCursor)
+                val updatedBefore = textBefore.dropLast(composingLen.coerceAtMost(textBefore.length)) + insertion
+                state = state.copy(
+                    content = content.copy(
+                        selection = newSelection,
+                        composition = null,
+                        surroundingText = content.surroundingText.copy(
+                            textBefore = updatedBefore,
+                            textSelected = "",
+                        ),
+                    ),
+                )
+                expectedContentQueue.push(state.content)
+                state.editor.replaceText(
+                    range = replaceStart until replaceEnd,
+                    text = insertion,
+                    newSelection = newSelection,
+                    newComposition = null,
+                )
+                reevaluateInputShiftState()
+                return true
+            }
+
+            emitText(insertion.asK3String())
+            return true
         }
 
         override fun switchTouchLayer(newTouchLayerId: K3LayerId) {

@@ -18,38 +18,86 @@ package dev.patrickgold.florisboard.ime.media.emoji
 
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import java.util.stream.Collectors
+import java.text.Normalizer
+
+fun foldDiacritics(input: String): String {
+    val normalized = Normalizer.normalize(input, Normalizer.Form.NFD)
+    return buildString(normalized.length) {
+        for (ch in normalized) {
+            if (Character.getType(ch) != Character.NON_SPACING_MARK.toInt()) {
+                append(ch.lowercaseChar())
+            }
+        }
+    }
+}
 
 suspend fun List<Emoji>.searchByInput(
     query: String,
     limit: Long,
-): List<Emoji> = searchByInput(query, limit) { it }
+    exactOrPrefixOnly: Boolean = false,
+): List<Emoji> = searchByInput(query, limit, exactOrPrefixOnly) { it }
 
 suspend fun <R> List<Emoji>.searchByInput(
     query: String,
     limit: Long,
+    exactOrPrefixOnly: Boolean = false,
     transform: (Emoji) -> R,
 ): List<R> {
+    val limitInt = limit.toInt().coerceAtLeast(0)
+    if (limitInt == 0) return emptyList()
+    val foldedQuery = foldDiacritics(query).trim()
+    if (foldedQuery.isEmpty()) {
+        return distinctBy { it.value }.take(limitInt).map(transform)
+    }
     return withContext(Dispatchers.Default) {
-        parallelStream()
-            .map { emoji ->
-                val nameWeight = emoji.name.containsWeighted(query, ignoreCase = true)
-                val keywordWeight = emoji.keywords
-                    .any { it.contains(query, ignoreCase = true) }
-                    .let { if (it) 1.0 else 0.0 }
-                emoji to (nameWeight * 0.7 + keywordWeight * 0.3)
+        val bestByValue = LinkedHashMap<String, Pair<Emoji, Double>>()
+        for (emoji in this@searchByInput) {
+            val totalScore = scoreEmoji(emoji, foldedQuery, exactOrPrefixOnly)
+            if (totalScore > 0.0) {
+                val existing = bestByValue[emoji.value]
+                if (existing == null || totalScore > existing.second) {
+                    bestByValue[emoji.value] = emoji to totalScore
+                }
             }
-            .sorted { (_, a), (_, b) -> b.compareTo(a) }
-            .limit(limit)
-            .filter { (_, a) -> a > 0 }
+        }
+        bestByValue.values
+            .sortedByDescending { (_, score) -> score }
+            .take(limitInt)
             .map { (emoji, _) -> transform(emoji) }
-            .collect(Collectors.toList())
     }
 }
 
-private fun String.containsWeighted(other: String, ignoreCase: Boolean = false): Double = let { str ->
-    if (str.contains(other, ignoreCase = ignoreCase)) {
-        other.length.toDouble() / str.length.toDouble()
+private fun scoreEmoji(
+    emoji: Emoji,
+    foldedQuery: String,
+    exactOrPrefixOnly: Boolean,
+): Double {
+    val foldedName = foldDiacritics(emoji.name)
+    val nameWords = foldedName.split(' ', '-')
+    val nameScore = when {
+        foldedName == foldedQuery -> 1.0
+        nameWords.any { it == foldedQuery } -> {
+            0.85 * (foldedQuery.length.toDouble() / foldedName.length.coerceAtLeast(1)) + 0.15
+        }
+        foldedName.startsWith(foldedQuery) || nameWords.any { it.startsWith(foldedQuery) } -> {
+            (foldedQuery.length.toDouble() / foldedName.length.coerceAtLeast(1)) * 0.65
+        }
+        !exactOrPrefixOnly && foldedName.contains(foldedQuery) -> {
+            (foldedQuery.length.toDouble() / foldedName.length.coerceAtLeast(1)) * 0.4
+        }
+        else -> 0.0
+    }
+    val keywordScore = when {
+        emoji.keywords.any { foldDiacritics(it) == foldedQuery } -> 1.0
+        emoji.keywords.any { kw ->
+            val f = foldDiacritics(kw)
+            f.startsWith(foldedQuery) || f.split(' ', '-').any { it.startsWith(foldedQuery) }
+        } -> 0.7
+        !exactOrPrefixOnly && emoji.keywords.any { foldDiacritics(it).contains(foldedQuery) } -> 0.35
+        else -> 0.0
+    }
+    return if (nameScore > 0.0 || keywordScore > 0.0) {
+        nameScore * 0.55 + keywordScore * 0.45
     } else {
         0.0
     }

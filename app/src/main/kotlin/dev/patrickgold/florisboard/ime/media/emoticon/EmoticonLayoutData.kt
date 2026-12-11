@@ -1,5 +1,5 @@
 /*
- * Copyright (C) 2020-2025 The FlorisBoard Contributors
+ * Copyright (C) 2020-2026 The FlorisBoard Contributors
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -16,7 +16,9 @@
 
 package dev.patrickgold.florisboard.ime.media.emoticon
 
+import android.content.Context
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
 
 typealias EmoticonLayoutDataArrangement = List<List<EmoticonKeyData>>
 
@@ -28,10 +30,27 @@ data class EmoticonLayoutData(
     var arrangement: EmoticonLayoutDataArrangement = listOf()
 ) {
     companion object {
-        fun fromJsonFile(path: String): EmoticonLayoutData? {
-            return null /*AssetManager.defaultOrNull()
-                ?.loadJsonAsset<EmoticonLayoutData>(FlorisRef.assets(path))
-                ?.getOrNull()*/
+        private val jsonConfig = Json {
+            ignoreUnknownKeys = true
+        }
+
+        fun fromJsonFile(path: String): EmoticonLayoutData? = null
+
+        fun fromJsonString(json: String): EmoticonLayoutData? {
+            return runCatching {
+                jsonConfig.decodeFromString<EmoticonLayoutData>(json)
+            }.getOrNull()
+        }
+
+        fun loadFromAssets(
+            context: Context,
+            path: String = "ime/media/emoticon/emoticons.json",
+        ): EmoticonLayoutData? {
+            return runCatching {
+                context.assets.open(path).bufferedReader().use { it.readText() }
+            }.mapCatching { raw ->
+                fromJsonString(raw)
+            }.getOrNull()
         }
     }
 }

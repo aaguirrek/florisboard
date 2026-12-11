@@ -41,6 +41,7 @@ import androidx.compose.ui.text.input.getSelectedText
 import androidx.compose.ui.text.input.getTextAfterSelection
 import androidx.compose.ui.text.input.getTextBeforeSelection
 import androidx.compose.ui.unit.dp
+import dev.patrickgold.florisboard.FlorisApplication
 import dev.patrickgold.florisboard.app.FlorisPreferenceStore
 import dev.patrickgold.florisboard.ime.editor.FlorisEditorInfo
 import dev.patrickgold.florisboard.ime.io.LocalStorageController
@@ -75,12 +76,19 @@ fun EmojiSearchLayout(
     val prefs by FlorisPreferenceStore
     val preferredSkinTone = prefs.emoji.preferredSkinTone.get()
 
-    var emojiData by remember { mutableStateOf(EmojiData.Fallback) }
-    LaunchedEffect(Unit) {
-        emojiData = EmojiData.get(context, FlorisLocale.ENGLISH)
-    }
-    val emojis = remember(emojiData, preferredSkinTone) {
-        emojiData.bySkinTone[preferredSkinTone] ?: emptyList()
+    var emojis by remember { mutableStateOf(emptyList<Emoji>()) }
+    LaunchedEffect(preferredSkinTone) {
+        val subtypeLocales = runCatching {
+            FlorisApplication.getHack().subtypeManager.value.activeSubtype.locales()
+        }.getOrDefault(emptyList())
+        val locales = (subtypeLocales + listOf(FlorisLocale.from("es"), FlorisLocale.ENGLISH))
+            .distinctBy { it.languageTag().lowercase() }
+        emojis = buildList {
+            for (locale in locales) {
+                val data = EmojiData.get(context, locale)
+                addAll(data.bySkinTone[preferredSkinTone].orEmpty())
+            }
+        }
     }
 
     val scope = rememberCoroutineScope()
@@ -115,9 +123,9 @@ fun EmojiSearchLayout(
 
     val searchQuery = editor.value
     var searchResults by remember { mutableStateOf(emptyList<Emoji>()) }
-    LaunchedEffect(emojiData, searchQuery) {
+    LaunchedEffect(emojis, searchQuery) {
         searchResults = if (searchQuery.text.isBlank()) {
-            emojis.take(16)
+            emojis.distinctBy { it.value }.take(16)
         } else {
             emojis.searchByInput(searchQuery.text, 24)
         }

@@ -164,6 +164,18 @@ open class ImeEditor(
         return sendDownUpKeyEvent(KeyEvent.KEYCODE_Z, meta(ctrl = true, shift = true))
     }
 
+    fun sendDirectionalKeyEvent(keyCode: Int, extendSelection: Boolean = false): Boolean {
+        return sendDownUpKeyEvent(keyCode, meta(shift = extendSelection))
+    }
+
+    fun moveToLineStart(extendSelection: Boolean = false): Boolean {
+        return sendDownUpKeyEvent(KeyEvent.KEYCODE_MOVE_HOME, meta(shift = extendSelection))
+    }
+
+    fun moveToLineEnd(extendSelection: Boolean = false): Boolean {
+        return sendDownUpKeyEvent(KeyEvent.KEYCODE_MOVE_END, meta(shift = extendSelection))
+    }
+
     fun performEditorAction(action: ImeOptions.Action) {
         val ic = ic.get() ?: return
         ic.performEditorAction(action.toInt())

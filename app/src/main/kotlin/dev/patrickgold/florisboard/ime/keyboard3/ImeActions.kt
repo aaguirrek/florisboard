@@ -52,6 +52,11 @@ object ImeActions {
     val ShowTextPanel = flAction("show_text_panel")
     val ShowMediaPanel = flAction("show_media_panel")
     val ShowClipboardPanel = flAction("show_clipboard_panel")
+    val ShowTextEditPanel = flAction("show_text_edit_panel")
+
+    val MoveCursorStartOfLine = flAction("move_cursor_start_of_line")
+    val MoveCursorEndOfLine = flAction("move_cursor_end_of_line")
+    val ToggleSelectionMode = flAction("toggle_selection_mode")
 
     val Undo = flAction("undo")
     val Redo = flAction("redo")
@@ -90,6 +95,7 @@ object ImeActions {
         ShowInputMethodPicker,
         ShowMediaPanel,
         ShowClipboardPanel,
+        ShowTextEditPanel,
         Settings,
         Undo,
         Redo,

@@ -1,5 +1,5 @@
 /*
- * Copyright (C) 2025 The FlorisBoard Contributors
+ * Copyright (C) 2025-2026 The FlorisBoard Contributors
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -23,17 +23,22 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.RadioButtonChecked
 import androidx.compose.material.icons.filled.RadioButtonUnchecked
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import dev.patrickgold.florisboard.FlorisImeService
 import dev.patrickgold.florisboard.R
 import dev.patrickgold.florisboard.ime.keyboard3.LocalImeController
 import dev.patrickgold.florisboard.ime.theme.FlorisImeUi
+import dev.patrickgold.florisboard.lib.FlorisLocale
 import dev.patrickgold.florisboard.subtypeManager
 import org.florisboard.lib.compose.stringRes
 import org.florisboard.lib.snygg.ui.SnyggBox
@@ -41,6 +46,13 @@ import org.florisboard.lib.snygg.ui.SnyggColumn
 import org.florisboard.lib.snygg.ui.SnyggListItem
 import org.florisboard.lib.snygg.ui.SnyggRow
 import org.florisboard.lib.snygg.ui.SnyggText
+
+private val QuickSwitchBuiltInLocales = listOf(
+    FlorisLocale.from("es", "PE"),
+    FlorisLocale.from("es", "ES"),
+    FlorisLocale.from("en", "US"),
+    FlorisLocale.from("de", "DE"),
+)
 
 @Composable
 fun SelectSubtypePanel(modifier: Modifier = Modifier) {
@@ -50,8 +62,13 @@ fun SelectSubtypePanel(modifier: Modifier = Modifier) {
 
     val listState = rememberLazyListState()
     val subtypes by subtypeManager.subtypesFlow.collectAsState()
+    val activeSubtype by subtypeManager.activeSubtypeFlow.collectAsState()
+    val currentlySelected = activeSubtype.id
 
-    val currentlySelected = subtypeManager.activeSubtype.id
+    val quickSwitchLocales = remember(subtypes) {
+        val configuredTags = subtypes.map { it.primaryLocale.languageTag().lowercase() }.toSet()
+        QuickSwitchBuiltInLocales.filter { it.languageTag().lowercase() !in configuredTags }
+    }
 
     SnyggColumn(FlorisImeUi.SubtypePanel.elementName, modifier = modifier.safeDrawingPadding()) {
         SnyggRow(
@@ -73,14 +90,12 @@ fun SelectSubtypePanel(modifier: Modifier = Modifier) {
             ) {
                 items(
                     subtypes,
-                    key = {
-                        it.id
-                    }
-                ) {
+                    key = { it.id },
+                ) { subtype ->
                     SnyggListItem(
                         elementName = FlorisImeUi.SubtypePanelListItem.elementName,
                         onClick = {
-                            subtypeManager.switchToSubtypeById(it.id)
+                            subtypeManager.switchToSubtypeById(subtype.id)
                             imeController.updateStateBlocking {
                                 state = state.copy(
                                     flags = state.flags.withSubtypeSelectionVisible(false),
@@ -88,10 +103,51 @@ fun SelectSubtypePanel(modifier: Modifier = Modifier) {
                             }
                         },
                         leadingImageVector = when {
-                            currentlySelected == it.id -> Icons.Default.RadioButtonChecked
+                            currentlySelected == subtype.id -> Icons.Default.RadioButtonChecked
                             else -> Icons.Default.RadioButtonUnchecked
                         },
-                        text = it.primaryLocale.displayName(),
+                        text = subtype.primaryLocale.displayName(),
+                    )
+                }
+
+                items(
+                    quickSwitchLocales,
+                    key = { "quick-${it.languageTag()}" },
+                ) { locale ->
+                    SnyggListItem(
+                        elementName = FlorisImeUi.SubtypePanelListItem.elementName,
+                        onClick = {
+                            subtypeManager.selectOrAddLocale(locale)
+                            imeController.updateStateBlocking {
+                                state = state.copy(
+                                    flags = state.flags.withSubtypeSelectionVisible(false),
+                                )
+                            }
+                        },
+                        leadingImageVector = if (subtypes.isEmpty() &&
+                            activeSubtype.primaryLocale.languageTag().equals(locale.languageTag(), ignoreCase = true)
+                        ) {
+                            Icons.Default.RadioButtonChecked
+                        } else {
+                            Icons.Default.Add
+                        },
+                        text = locale.displayName(),
+                    )
+                }
+
+                item(key = "configure-languages") {
+                    SnyggListItem(
+                        elementName = FlorisImeUi.SubtypePanelListItem.elementName,
+                        onClick = {
+                            imeController.updateStateBlocking {
+                                state = state.copy(
+                                    flags = state.flags.withSubtypeSelectionVisible(false),
+                                )
+                            }
+                            FlorisImeService.launchSettings()
+                        },
+                        leadingImageVector = Icons.Default.Settings,
+                        text = "Configurar idiomas…",
                     )
                 }
             }

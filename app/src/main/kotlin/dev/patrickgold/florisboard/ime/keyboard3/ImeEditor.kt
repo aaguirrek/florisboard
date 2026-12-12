@@ -85,6 +85,28 @@ open class ImeEditor(
         ic.endBatchEdit()
     }
 
+    fun commitTextAtCursor(text: String) {
+        val ic = ic.get() ?: return
+        ic.commitText(text, 1)
+    }
+
+    fun replaceBeforeCursor(charsBefore: Int, replacement: String) {
+        val ic = ic.get() ?: return
+        ic.beginBatchEdit()
+        ic.finishComposingText()
+        if (charsBefore > 0) {
+            ic.deleteSurroundingText(charsBefore, 0)
+        }
+        ic.commitText(replacement, 1)
+        ic.endBatchEdit()
+    }
+
+    fun deleteBackwardWithKeyEvent() {
+        val ic = ic.get() ?: return
+        ic.finishComposingText()
+        sendDownUpKeyEvent(KeyEvent.KEYCODE_DEL)
+    }
+
     fun deleteSurroundingText(charsBefore: Int, charsAfter: Int) {
         val ic = ic.get() ?: return
         ic.deleteSurroundingText(charsBefore, charsAfter)

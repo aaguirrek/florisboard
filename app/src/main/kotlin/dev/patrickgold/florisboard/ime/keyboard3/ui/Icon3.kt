@@ -35,6 +35,7 @@ import androidx.compose.material.icons.filled.ContentPasteGo
 import androidx.compose.material.icons.filled.DeleteSweep
 import androidx.compose.material.icons.filled.Done
 import androidx.compose.material.icons.filled.FontDownload
+import androidx.compose.material.icons.filled.Keyboard
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.KeyboardDoubleArrowUp
@@ -166,6 +167,7 @@ fun staticIcon3(value: K3Descriptor, context: Context): ImageVector? {
         ImeIcons.Enter -> Icons.AutoMirrored.Filled.KeyboardReturn
         ImeIcons.HideKeyboard -> Icons.Default.KeyboardHide
         ImeIcons.Incognito -> context.vectorResource(R.drawable.ic_incognito)
+        ImeIcons.InputMethodPicker -> Icons.Default.Keyboard
         ImeIcons.LanguageSwitch -> Icons.Default.Language
         ImeIcons.ClipboardPanel -> Icons.AutoMirrored.Outlined.Assignment
         ImeIcons.MediaPanel -> Icons.Default.SentimentSatisfiedAlt

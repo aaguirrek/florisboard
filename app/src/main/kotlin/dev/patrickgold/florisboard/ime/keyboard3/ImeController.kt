@@ -78,6 +78,7 @@ import org.k3lp.runtime.K3SurroundingText
 import org.k3lp.runtime.K3TextRange
 import java.io.File
 import java.lang.ref.WeakReference
+import java.text.Normalizer
 import kotlin.concurrent.atomics.AtomicReference
 import kotlin.concurrent.atomics.ExperimentalAtomicApi
 
@@ -328,15 +329,30 @@ class ImeController(
             lastAutoCommit = null
         }
 
+        private fun K3Model.hasActiveTransforms(): Boolean {
+            return transforms.byType.values.any { it.isNotEmpty() }
+        }
+
+        private fun cancelPendingGlideCommit() {
+            runCatching { FlorisApplication.getHack().glideTypingManager.value.cancelPendingCommit() }
+        }
+
         fun handleUpdateSelection(newSelection: K3TextRange) {
             val content = expectedContentQueue.popUntilOrNull { it.selection == newSelection }
             if (content != null) {
                 flogDebug { "DEDUPLICATED!!1" }
                 return
             }
-            lastAutoCommit = null
-            resetContent(newSelection, state.editor.getSurroundingText(50, 10))
-            expectedContentQueue.push(state.content)
+            if (newSelection != state.content.selection) {
+                cancelPendingGlideCommit()
+            }
+            val freshSurrounding = state.editor.getSurroundingText(50, 10)
+            lastAutoCommit = lastAutoCommit?.takeIf { pending ->
+                newSelection.isCollapsed() &&
+                    pending.cursorAfter == newSelection.start &&
+                    freshSurrounding.textBefore.endsWith(pending.committedWithSep)
+            }
+            resetContent(newSelection, freshSurrounding)
         }
 
         override fun emit(value: K3StringOrDescriptor) {
@@ -349,7 +365,8 @@ class ImeController(
         }
 
         override fun emitText(value: K3String) {
-            val str = value.toText()
+            cancelPendingGlideCommit()
+            val str = Normalizer.normalize(value.toText(), Normalizer.Form.NFC)
             if (str.length == 1 && str[0] in AUTO_COMMIT_SEPARATORS && !state.editor.info.isRawInputEditor) {
                 val suggestionsEnabled = runCatching { prefs.suggestion.enabled.get() }.getOrDefault(true)
                 val autoCorrectEnabled = runCatching { prefs.correction.autoCorrect.get() }.getOrDefault(false)
@@ -373,7 +390,6 @@ class ImeController(
                     if (originalWord.isNotEmpty() && originalWord != candidateText) {
                         val replacement = "$candidateText$str"
                         val replaceStart = (state.content.selection.start - originalWord.length).coerceAtLeast(0)
-                        val replaceEnd = state.content.selection.start
                         val newCursor = replaceStart + replacement.length
                         val newSelection = K3TextRange(newCursor, newCursor)
                         val updatedBefore = before.dropLast(originalWord.length) + replacement
@@ -388,11 +404,9 @@ class ImeController(
                             ),
                         )
                         expectedContentQueue.push(state.content)
-                        state.editor.replaceText(
-                            range = replaceStart until replaceEnd,
-                            text = replacement,
-                            newSelection = newSelection,
-                            newComposition = null,
+                        state.editor.replaceBeforeCursor(
+                            charsBefore = originalWord.length,
+                            replacement = replacement,
                         )
                         lastAutoCommit = LastAutoCommit(
                             originalWord = originalWord,
@@ -407,8 +421,29 @@ class ImeController(
                 }
             }
             lastAutoCommit = null
-            super.emitText(value)
-            expectedContentQueue.push(state.content)
+            if (!state.editor.info.isRawInputEditor && state.model.hasActiveTransforms()) {
+                super.emitText(str.asK3String())
+                expectedContentQueue.push(state.content)
+            } else {
+                val selMin = state.content.selection.min
+                val newCursor = selMin + str.length
+                val newSelection = K3TextRange(newCursor, newCursor)
+                val updatedBefore = (state.content.surroundingText.textBefore + str).takeLast(64)
+                val updatedSurrounding = state.content.surroundingText.copy(
+                    textBefore = updatedBefore,
+                    textSelected = "",
+                )
+                val newComposition = evaluateCompositionOf(state.model, newSelection, updatedSurrounding)
+                state = state.copy(
+                    content = state.content.copy(
+                        selection = newSelection,
+                        composition = newComposition,
+                        surroundingText = updatedSurrounding,
+                    ),
+                )
+                expectedContentQueue.push(state.content)
+                state.editor.commitTextAtCursor(str)
+            }
             reevaluateInputShiftState()
         }
 
@@ -540,10 +575,24 @@ class ImeController(
                     )
                 }
                 ImeActions.SwitchToPrevSubtype -> {
-                    runCatching { FlorisApplication.getHack().subtypeManager.value.switchToPrevSubtype() }
+                    val sm = runCatching { FlorisApplication.getHack().subtypeManager.value }.getOrNull()
+                    if (sm != null && sm.subtypes.size > 1) {
+                        sm.switchToPrevSubtype()
+                    } else {
+                        state = state.copy(
+                            flags = state.flags.withSubtypeSelectionVisible(true),
+                        )
+                    }
                 }
                 ImeActions.SwitchToNextSubtype -> {
-                    runCatching { FlorisApplication.getHack().subtypeManager.value.switchToNextSubtype() }
+                    val sm = runCatching { FlorisApplication.getHack().subtypeManager.value }.getOrNull()
+                    if (sm != null && sm.subtypes.size > 1) {
+                        sm.switchToNextSubtype()
+                    } else {
+                        state = state.copy(
+                            flags = state.flags.withSubtypeSelectionVisible(true),
+                        )
+                    }
                 }
                 ImeActions.ToggleActionsEditor -> {
                     state = state.copy(
@@ -590,6 +639,7 @@ class ImeController(
         }
 
         override fun emitBackspace() {
+            cancelPendingGlideCommit()
             val pendingRevert = lastAutoCommit
             lastAutoCommit = null
             if (pendingRevert != null && state.content.selection.isCollapsed()) {
@@ -597,7 +647,6 @@ class ImeController(
                 val before = state.content.surroundingText.textBefore
                 if (cursor == pendingRevert.cursorAfter && before.endsWith(pendingRevert.committedWithSep)) {
                     val replaceStart = (cursor - pendingRevert.committedWithSep.length).coerceAtLeast(0)
-                    val replaceEnd = cursor
                     val newCursor = replaceStart + pendingRevert.originalWord.length
                     val newSelection = K3TextRange(newCursor, newCursor)
                     val updatedBefore = before.dropLast(pendingRevert.committedWithSep.length) + pendingRevert.originalWord
@@ -612,11 +661,9 @@ class ImeController(
                         ),
                     )
                     expectedContentQueue.push(state.content)
-                    state.editor.replaceText(
-                        range = replaceStart until replaceEnd,
-                        text = pendingRevert.originalWord,
-                        newSelection = newSelection,
-                        newComposition = null,
+                    state.editor.replaceBeforeCursor(
+                        charsBefore = pendingRevert.committedWithSep.length,
+                        replacement = pendingRevert.originalWord,
                     )
                     runCatching {
                         val subtype = FlorisApplication.getHack().subtypeManager.value.activeSubtype
@@ -628,8 +675,47 @@ class ImeController(
                     return
                 }
             }
-            super.emitBackspace()
-            expectedContentQueue.push(state.content)
+            if (!state.editor.info.isRawInputEditor && state.model.hasActiveTransforms()) {
+                super.emitBackspace()
+                expectedContentQueue.push(state.content)
+                reevaluateInputShiftState()
+                return
+            }
+            if (state.content.selection.isNotCollapsed()) {
+                val collapsedCursor = state.content.selection.min
+                val newSelection = K3TextRange(collapsedCursor, collapsedCursor)
+                val updatedSurrounding = state.content.surroundingText.copy(textSelected = "")
+                val newComposition = evaluateCompositionOf(state.model, newSelection, updatedSurrounding)
+                state = state.copy(
+                    content = state.content.copy(
+                        selection = newSelection,
+                        composition = newComposition,
+                        surroundingText = updatedSurrounding,
+                    ),
+                )
+                expectedContentQueue.push(state.content)
+            } else if (state.content.surroundingText.textBefore.isNotEmpty()) {
+                val before = state.content.surroundingText.textBefore
+                val dropLen = Character.charCount(Character.codePointBefore(before, before.length))
+                val newCursor = (state.content.selection.start - dropLen).coerceAtLeast(0)
+                val newSelection = K3TextRange(newCursor, newCursor)
+                val updatedBefore = before.dropLast(dropLen)
+                val updatedSurrounding = state.content.surroundingText.copy(
+                    textBefore = updatedBefore,
+                    textSelected = "",
+                )
+                val newComposition = evaluateCompositionOf(state.model, newSelection, updatedSurrounding)
+                state = state.copy(
+                    content = state.content.copy(
+                        selection = newSelection,
+                        composition = newComposition,
+                        surroundingText = updatedSurrounding,
+                    ),
+                )
+                expectedContentQueue.push(state.content)
+            }
+            state.editor.deleteBackwardWithKeyEvent()
+            reevaluateInputShiftState()
         }
 
         override fun emitEnter() {
@@ -753,7 +839,6 @@ class ImeController(
             val content = state.content
             if (content.selection.isNotCollapsed()) {
                 val replaceStart = content.selection.min
-                val replaceEnd = content.selection.max
                 val newCursor = replaceStart + replacement.length
                 val newSelection = K3TextRange(newCursor, newCursor)
                 val updatedBefore = content.surroundingText.textBefore + replacement
@@ -768,12 +853,7 @@ class ImeController(
                     ),
                 )
                 expectedContentQueue.push(state.content)
-                state.editor.replaceText(
-                    range = replaceStart until replaceEnd,
-                    text = replacement,
-                    newSelection = newSelection,
-                    newComposition = null,
-                )
+                state.editor.commitTextAtCursor(replacement)
                 reevaluateInputShiftState()
                 return true
             }
@@ -800,11 +880,9 @@ class ImeController(
                 ),
             )
             expectedContentQueue.push(state.content)
-            state.editor.replaceText(
-                range = replaceStart until cursor,
-                text = replacement,
-                newSelection = newSelection,
-                newComposition = null,
+            state.editor.replaceBeforeCursor(
+                charsBefore = lenToReplace,
+                replacement = replacement,
             )
             reevaluateInputShiftState()
             return true
@@ -841,7 +919,6 @@ class ImeController(
 
             if (composingLen > 0 && content.selection.isCollapsed()) {
                 val replaceStart = (content.selection.start - composingLen).coerceAtLeast(0)
-                val replaceEnd = content.selection.start
                 val newCursor = replaceStart + insertion.length
                 val newSelection = K3TextRange(newCursor, newCursor)
                 val updatedBefore = textBefore.dropLast(composingLen.coerceAtMost(textBefore.length)) + insertion
@@ -856,11 +933,9 @@ class ImeController(
                     ),
                 )
                 expectedContentQueue.push(state.content)
-                state.editor.replaceText(
-                    range = replaceStart until replaceEnd,
-                    text = insertion,
-                    newSelection = newSelection,
-                    newComposition = null,
+                state.editor.replaceBeforeCursor(
+                    charsBefore = composingLen,
+                    replacement = insertion,
                 )
                 reevaluateInputShiftState()
                 return true
@@ -999,19 +1074,26 @@ fun interface EmitInterceptor {
     fun onEmit(value: K3StringOrDescriptor)
 }
 
-private class ExpectedContentQueue {
+internal class ExpectedContentQueue {
     private val list = mutableListOf<K3Content>()
 
     fun popUntilOrNull(predicate: (K3Content) -> Boolean): K3Content? {
-        while (list.isNotEmpty()) {
-            val item = list[0]
-            if (predicate(item)) return item
+        val idx = list.indexOfFirst(predicate)
+        if (idx < 0) {
+            list.clear()
+            return null
+        }
+        val matched = list[idx]
+        repeat(idx + 1) {
             list.removeAt(0)
         }
-        return null
+        return matched
     }
 
     fun push(item: K3Content) {
+        if (list.size >= 32) {
+            list.removeAt(0)
+        }
         list.add(item)
     }
 

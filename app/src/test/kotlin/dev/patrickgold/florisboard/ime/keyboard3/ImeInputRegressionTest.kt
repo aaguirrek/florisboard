@@ -16,7 +16,9 @@
 
 package dev.patrickgold.florisboard.ime.keyboard3
 
+import android.view.inputmethod.InputConnection
 import androidx.compose.ui.geometry.Rect
+import dev.patrickgold.florisboard.ime.editor.FlorisEditorInfo
 import dev.patrickgold.florisboard.ime.keyboard3.hint.LongPressKeyHintPlacement
 import dev.patrickgold.florisboard.ime.keyboard3.interaction.shouldStartGlide
 import dev.patrickgold.florisboard.ime.keyboard3.touch.TouchKey
@@ -35,6 +37,8 @@ import org.k3lp.model.key.K3KeyId
 import org.k3lp.runtime.K3Content
 import org.k3lp.runtime.K3SurroundingText
 import org.k3lp.runtime.K3TextRange
+import java.lang.ref.WeakReference
+import java.lang.reflect.Proxy
 
 private object RegressionTestSourceRef : SourceFileRef {
     override fun toString() = "RegressionTestSourceRef"
@@ -149,4 +153,96 @@ class ImeInputRegressionTest {
         assertEquals(80, formatted.length)
         assertTrue(formatted.endsWith("…"))
     }
+
+    @Test
+    fun `commitTextAtCursor appends characters even when an active composing region exists`() {
+        val fake = FakeInputConnectionState(initialText = "h", initialCursor = 1, composingStart = 0, composingEnd = 1)
+        val editor = ImeEditor(WeakReference(fake.ic), FlorisEditorInfo.Unspecified)
+
+        editor.commitTextAtCursor("o")
+        editor.commitTextAtCursor("l")
+        editor.commitTextAtCursor("a")
+
+        assertEquals("hola", fake.buffer.toString())
+        assertEquals(4, fake.cursor)
+    }
+
+    @Test
+    fun `replaceBeforeCursor replaces only target word before cursor cleanly`() {
+        val fake = FakeInputConnectionState(initialText = "hola", initialCursor = 4, composingStart = 0, composingEnd = 4)
+        val editor = ImeEditor(WeakReference(fake.ic), FlorisEditorInfo.Unspecified)
+
+        editor.replaceBeforeCursor(charsBefore = 4, replacement = "holograma ")
+
+        assertEquals("holograma ", fake.buffer.toString())
+        assertEquals(10, fake.cursor)
+    }
+}
+
+private class FakeInputConnectionState(
+    initialText: String,
+    initialCursor: Int,
+    var composingStart: Int = -1,
+    var composingEnd: Int = -1,
+) {
+    val buffer = StringBuilder(initialText)
+    var cursor = initialCursor
+
+    val ic: InputConnection = Proxy.newProxyInstance(
+        InputConnection::class.java.classLoader,
+        arrayOf(InputConnection::class.java),
+    ) { _, method, args ->
+        when (method.name) {
+            "beginBatchEdit", "endBatchEdit" -> true
+            "setComposingRegion" -> {
+                val start = (args?.get(0) as Int).coerceIn(0, buffer.length)
+                val end = (args[1] as Int).coerceIn(0, buffer.length)
+                composingStart = minOf(start, end)
+                composingEnd = maxOf(start, end)
+                true
+            }
+            "finishComposingText" -> {
+                composingStart = -1
+                composingEnd = -1
+                true
+            }
+            "commitText" -> {
+                val insert = (args?.get(0) as? CharSequence)?.toString().orEmpty()
+                if (composingStart >= 0 && composingEnd >= composingStart) {
+                    val safeStart = composingStart.coerceIn(0, buffer.length)
+                    val safeEnd = composingEnd.coerceIn(safeStart, buffer.length)
+                    buffer.replace(safeStart, safeEnd, insert)
+                    cursor = safeStart + insert.length
+                    composingStart = -1
+                    composingEnd = -1
+                } else {
+                    val safeCursor = cursor.coerceIn(0, buffer.length)
+                    buffer.insert(safeCursor, insert)
+                    cursor = safeCursor + insert.length
+                }
+                true
+            }
+            "deleteSurroundingText" -> {
+                val before = (args?.get(0) as Int).coerceAtLeast(0)
+                val after = (args[1] as Int).coerceAtLeast(0)
+                val safeCursor = cursor.coerceIn(0, buffer.length)
+                val delStart = (safeCursor - before).coerceAtLeast(0)
+                val delEnd = (safeCursor + after).coerceAtMost(buffer.length)
+                if (delEnd > safeCursor) {
+                    buffer.delete(safeCursor, delEnd)
+                }
+                if (safeCursor > delStart) {
+                    buffer.delete(delStart, safeCursor)
+                }
+                cursor = delStart
+                true
+            }
+            else -> when (method.returnType) {
+                Boolean::class.javaPrimitiveType -> true
+                Int::class.javaPrimitiveType -> 0
+                CharSequence::class.java -> ""
+                else -> null
+            }
+        }
+    } as InputConnection
 }

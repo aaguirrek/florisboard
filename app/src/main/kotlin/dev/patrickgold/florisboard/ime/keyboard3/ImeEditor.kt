@@ -87,7 +87,10 @@ open class ImeEditor(
 
     fun commitTextAtCursor(text: String) {
         val ic = ic.get() ?: return
+        ic.beginBatchEdit()
+        ic.finishComposingText()
         ic.commitText(text, 1)
+        ic.endBatchEdit()
     }
 
     fun replaceBeforeCursor(charsBefore: Int, replacement: String) {

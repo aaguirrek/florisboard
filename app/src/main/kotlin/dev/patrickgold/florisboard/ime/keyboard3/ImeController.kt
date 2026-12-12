@@ -112,6 +112,7 @@ class ImeController(
     private val expectedContentQueue = ExpectedContentQueue()
     private var emitInterceptor = AtomicReference<EmitInterceptor?>(null)
     private var lastAutoCommit: LastAutoCommit? = null
+    private var lastDeduplicatedSelection: K3TextRange? = null
 
     val activeTouchModelOptions = combine<Any, TouchModelOptions>(
         prefs.keyboard.numberRow.asFlow(),
@@ -327,6 +328,7 @@ class ImeController(
             resetContent(initialSelection, initialSurrounding)
             expectedContentQueue.clear()
             lastAutoCommit = null
+            lastDeduplicatedSelection = null
         }
 
         private fun K3Model.hasActiveTransforms(): Boolean {
@@ -340,9 +342,14 @@ class ImeController(
         fun handleUpdateSelection(newSelection: K3TextRange) {
             val content = expectedContentQueue.popUntilOrNull { it.selection == newSelection }
             if (content != null) {
+                lastDeduplicatedSelection = newSelection
                 flogDebug { "DEDUPLICATED!!1" }
                 return
             }
+            if (lastDeduplicatedSelection == newSelection && state.content.selection == newSelection) {
+                return
+            }
+            lastDeduplicatedSelection = null
             if (newSelection != state.content.selection) {
                 cancelPendingGlideCommit()
             }
@@ -366,6 +373,7 @@ class ImeController(
 
         override fun emitText(value: K3String) {
             cancelPendingGlideCommit()
+            lastDeduplicatedSelection = null
             val str = Normalizer.normalize(value.toText(), Normalizer.Form.NFC)
             if (str.length == 1 && str[0] in AUTO_COMMIT_SEPARATORS && !state.editor.info.isRawInputEditor) {
                 val suggestionsEnabled = runCatching { prefs.suggestion.enabled.get() }.getOrDefault(true)
@@ -640,6 +648,7 @@ class ImeController(
 
         override fun emitBackspace() {
             cancelPendingGlideCommit()
+            lastDeduplicatedSelection = null
             val pendingRevert = lastAutoCommit
             lastAutoCommit = null
             if (pendingRevert != null && state.content.selection.isCollapsed()) {
@@ -836,6 +845,7 @@ class ImeController(
 
         fun replaceActiveText(replacement: String): Boolean {
             if (replacement.isEmpty() || state.editor.info.isRawInputEditor) return false
+            lastDeduplicatedSelection = null
             val content = state.content
             if (content.selection.isNotCollapsed()) {
                 val replaceStart = content.selection.min
@@ -891,6 +901,7 @@ class ImeController(
         fun emitCompletion(candidate: SuggestionCandidate): Boolean {
             val text = candidate.text.toString()
             if (text.isEmpty() || state.editor.info.isRawInputEditor) return false
+            lastDeduplicatedSelection = null
 
             val content = state.content
             val textBefore = content.surroundingText.textBefore
@@ -1007,7 +1018,18 @@ class ImeController(
         }
 
         override fun resetContent(newSelection: K3TextRange, newSurrounding: K3SurroundingText) {
-            super.resetContent(newSelection, newSurrounding)
+            if (!state.editor.info.isRawInputEditor && state.model.hasActiveTransforms()) {
+                super.resetContent(newSelection, newSurrounding)
+            } else {
+                val composition = evaluateCompositionOf(state.model, newSelection, newSurrounding)
+                state = state.copy(
+                    content = K3Content(
+                        selection = newSelection,
+                        composition = composition,
+                        surroundingText = newSurrounding,
+                    ),
+                )
+            }
             reevaluateInputShiftState()
         }
 
@@ -1021,6 +1043,7 @@ class ImeController(
             state = state.copy(editor = ImeEditor.Disconnected)
             expectedContentQueue.clear()
             lastAutoCommit = null
+            lastDeduplicatedSelection = null
         }
 
         override fun evaluateCompositionOf(

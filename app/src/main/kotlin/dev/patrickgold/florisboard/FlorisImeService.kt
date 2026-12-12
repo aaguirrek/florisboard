@@ -64,8 +64,10 @@ import dev.patrickgold.florisboard.lib.devtools.flogWarning
 import dev.patrickgold.florisboard.lib.util.InputMethodUtils
 import dev.patrickgold.florisboard.lib.util.debugSummarize
 import dev.patrickgold.florisboard.lib.util.launchActivity
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.launch
 import org.florisboard.lib.android.AndroidInternalR
 import org.florisboard.lib.android.AndroidVersion
 import org.florisboard.lib.android.systemServiceOrNull
@@ -396,8 +398,10 @@ class FlorisImeService : LifecycleInputMethodService() {
             end = newSelEnd,
         )
         flogInfo { "onUpdateSelection new=$newSelection" }
-        imeController.updateStateBlocking {
-            handleUpdateSelection(newSelection)
+        lifecycleScope.launch(Dispatchers.Main.immediate) {
+            imeController.updateState {
+                handleUpdateSelection(newSelection)
+            }
         }
     }
 
@@ -413,8 +417,10 @@ class FlorisImeService : LifecycleInputMethodService() {
             end = cursorAnchorInfo.selectionEnd,
         )
         flogInfo { "new=$newSelection" }
-        imeController.updateStateBlocking {
-            handleUpdateSelection(newSelection)
+        lifecycleScope.launch(Dispatchers.Main.immediate) {
+            imeController.updateState {
+                handleUpdateSelection(newSelection)
+            }
         }
     }
 

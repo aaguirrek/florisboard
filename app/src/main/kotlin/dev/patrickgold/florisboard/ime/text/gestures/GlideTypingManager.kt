@@ -26,10 +26,12 @@ import dev.patrickgold.florisboard.nlpManager
 import dev.patrickgold.florisboard.subtypeManager
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.k3lp.lib.text.K3String
+import java.util.concurrent.atomic.AtomicLong
 
 /**
  * Handles glide gesture classification using [K3GlideClassifier] and bridges
@@ -47,26 +49,51 @@ class GlideTypingManager(context: Context) : GlideTypingGesture.Listener {
 
     private val scope = CoroutineScope(Dispatchers.Default + SupervisorJob())
     private val classifier = K3GlideClassifier()
+    private val glideSessionGen = AtomicLong(0L)
+    private var pendingCommitJob: Job? = null
     private var lastTime = System.currentTimeMillis()
     private var loadedSubtypeId: Long? = null
     private var loadedCenters: List<GlideKeyCenter>? = null
 
+    fun cancelPendingCommit() {
+        glideSessionGen.incrementAndGet()
+        pendingCommitJob?.cancel()
+        pendingCommitJob = null
+        classifier.clear()
+    }
+
     override fun onGlideComplete(data: GlideTypingGesture.Detector.PointerData) {
-        updateSuggestionsAsync(MAX_SUGGESTION_COUNT, commit = true) {
+        if (!prefs.glide.enabled.get()) {
+            cancelPendingCommit()
+            return
+        }
+        val expectedGen = glideSessionGen.incrementAndGet()
+        pendingCommitJob?.cancel()
+        pendingCommitJob = updateSuggestionsAsync(
+            maxSuggestionsToShow = MAX_SUGGESTION_COUNT,
+            commit = true,
+            expectedGen = expectedGen,
+        ) {
             classifier.clear()
         }
     }
 
     override fun onGlideCancelled() {
-        classifier.clear()
+        cancelPendingCommit()
     }
 
     override fun onGlideAddPoint(point: GlideTypingGesture.Detector.Position) {
+        if (!prefs.glide.enabled.get()) return
         classifier.addPoint(point.x, point.y)
 
         val time = System.currentTimeMillis()
         if (prefs.glide.showPreview.get() && time - lastTime > prefs.glide.previewRefreshDelay.get()) {
-            updateSuggestionsAsync(1, commit = false) {}
+            val expectedGen = glideSessionGen.get()
+            updateSuggestionsAsync(
+                maxSuggestionsToShow = 1,
+                commit = false,
+                expectedGen = expectedGen,
+            ) {}
             lastTime = time
         }
     }
@@ -96,16 +123,21 @@ class GlideTypingManager(context: Context) : GlideTypingGesture.Listener {
     private fun updateSuggestionsAsync(
         maxSuggestionsToShow: Int,
         commit: Boolean,
+        expectedGen: Long,
         callback: (Boolean) -> Unit,
-    ) {
+    ): Job? {
         if (!classifier.isReady) {
             callback.invoke(false)
-            return
+            return null
         }
 
-        scope.launch {
+        return scope.launch {
             val classified = classifier.classify(MAX_SUGGESTION_COUNT)
             withContext(Dispatchers.Main) {
+                if (glideSessionGen.get() != expectedGen) {
+                    callback.invoke(false)
+                    return@withContext
+                }
                 val candidates = classified
                     .take(maxSuggestionsToShow.coerceAtLeast(1))
                     .map { (word, score) ->

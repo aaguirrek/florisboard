@@ -22,6 +22,7 @@ import dev.patrickgold.florisboard.ime.nlp.latin.LatinLanguageProvider
 import dev.patrickgold.florisboard.lib.FlorisLocale
 import kotlinx.coroutines.runBlocking
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertNotNull
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import org.k3lp.lib.meta.source.SourceFileRef
@@ -135,5 +136,14 @@ class FoundationKeyboardLayoutTest {
             listOf("es", "en"),
             LatinLanguageProvider.resolveActiveLanguagesForSubtypes(spanishWithEnglish, listOf(spanishWithEnglish)),
         )
+    }
+
+    @Test
+    fun `compiled Spanish layout resolves display icons for globe and IME picker actions`() {
+        val model = compileFoundationLayout("keyboard/qwerty_es.xml")
+        assertNotNull(model.displays.byOutput[ImeActions.ShowInputMethodPicker])
+        assertNotNull(model.displays.byOutput[ImeActions.ShowSubtypePicker])
+        assertNotNull(model.displays.byOutput[ImeActions.SwitchToNextSubtype])
+        assertNotNull(model.displays.byOutput[ImeActions.SwitchToPrevSubtype])
     }
 }

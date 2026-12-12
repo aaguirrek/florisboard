@@ -18,6 +18,7 @@ package dev.patrickgold.florisboard.ime.core
 
 import android.content.Context
 import dev.patrickgold.florisboard.app.FlorisPreferenceStore
+import dev.patrickgold.florisboard.lib.FlorisLocale
 import dev.patrickgold.florisboard.lib.devtools.flogDebug
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -236,6 +237,23 @@ class SubtypeManager(context: Context) {
         if (subtypes.any { it.id == id }) {
             activeSubtype = getSubtypeById(id)!!
             prefs.localization.activeSubtypeId.set(id)
+        }
+    }
+
+    fun selectOrAddLocale(locale: FlorisLocale) {
+        val existing = subtypes.firstOrNull {
+            it.primaryLocale.languageTag().equals(locale.languageTag(), ignoreCase = true)
+        }
+        if (existing != null) {
+            switchToSubtypeById(existing.id)
+        } else {
+            addSubtype(
+                Subtype.DEFAULT.copy(
+                    id = System.currentTimeMillis(),
+                    primaryLocale = locale,
+                    secondaryLocales = emptyList(),
+                )
+            )
         }
     }
 }

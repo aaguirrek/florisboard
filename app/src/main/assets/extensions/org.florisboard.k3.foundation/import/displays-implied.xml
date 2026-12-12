@@ -62,6 +62,11 @@ the mapping to a different display value.
     <display output="@fl:action/settings" display="@fl:icon/settings" />
 
     <display output="@fl:action/switch_to_next_subtype" display="@fl:icon/language_switch" />
+    <display output="@fl:action/switch_to_prev_subtype" display="@fl:icon/language_switch" />
+    <display output="@fl:action/show_subtype_picker" display="@fl:icon/language_switch" />
+    <display output="@fl:action/show_input_method_picker" display="@fl:icon/input_method_picker" />
+    <display output="@fl:action/switch_to_prev_input_method" display="@fl:icon/input_method_picker" />
+    <display output="@fl:action/switch_to_next_input_method" display="@fl:icon/input_method_picker" />
 
     <display output="@fl:action/toggle_actions_editor" display="TODO" />
     <display output="@fl:action/toggle_actions_overflow" display="@fl:icon/toggle_actions_overflow" />

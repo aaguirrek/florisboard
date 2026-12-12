@@ -429,30 +429,30 @@ class NlpManager(context: Context) {
                         return@buildList
                     }
                     if (currentItem.type == ItemType.TEXT) {
-                        val text = currentItem.stringRepresentation()
-                        val matches = buildList {
-                            addAll(NetworkUtils.getEmailAddresses(text))
-                            addAll(NetworkUtils.getUrls(text))
-                            addAll(NetworkUtils.getPhoneNumbers(text))
-                        }
-                        matches.forEachIndexed { i, match ->
-                            val isUniqueMatch = matches.subList(0, i).all { prevMatch ->
-                                prevMatch.value != match.value && prevMatch.range.intersect(match.range).isEmpty()
+                        val clipText = currentItem.stringRepresentation()
+                        if (shouldExtractClipboardEntities(clipText)) {
+                            val matches = buildList {
+                                addAll(NetworkUtils.getEmailAddresses(clipText))
+                                addAll(NetworkUtils.getUrls(clipText))
+                                addAll(NetworkUtils.getPhoneNumbers(clipText))
                             }
-                            if (match.value != text && isUniqueMatch) {
-                                add(ClipboardSuggestionCandidate(
-                                    clipboardItem = currentItem.copy(
-                                        // TODO: adjust regex of phone number so we don't need to manually strip the
-                                        //  parentheses from the match results
-                                        text = if (match.value.startsWith("(") && match.value.endsWith(")")) {
-                                            match.value.substring(1, match.value.length - 1)
-                                        } else {
-                                            match.value
-                                        }
-                                    ),
-                                    sourceProvider = this@ClipboardSuggestionProvider,
-                                    context = context,
-                                ))
+                            val firstUnique = matches.firstOrNull { match -> match.value != clipText }
+                            if (firstUnique != null) {
+                                add(
+                                    ClipboardSuggestionCandidate(
+                                        clipboardItem = currentItem.copy(
+                                            // TODO: adjust regex of phone number so we don't need to manually strip the
+                                            //  parentheses from the match results
+                                            text = if (firstUnique.value.startsWith("(") && firstUnique.value.endsWith(")")) {
+                                                firstUnique.value.substring(1, firstUnique.value.length - 1)
+                                            } else {
+                                                firstUnique.value
+                                            }
+                                        ),
+                                        sourceProvider = this@ClipboardSuggestionProvider,
+                                        context = context,
+                                    )
+                                )
                             }
                         }
                     }
@@ -501,4 +501,19 @@ class NlpManager(context: Context) {
                     && !blankStrRegex.matches(currentItem.text)
             }
     }
+}
+
+internal fun shouldExtractClipboardEntities(text: String): Boolean {
+    if (text.isBlank() || text.length > 160) return false
+    if (text.contains('\n') || text.contains('\r')) return false
+    if (text.contains('{') ||
+        text.contains('}') ||
+        text.contains(';') ||
+        text.contains('`') ||
+        text.contains("=>") ||
+        text.contains("</")
+    ) {
+        return false
+    }
+    return true
 }

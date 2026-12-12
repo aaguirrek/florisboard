@@ -379,8 +379,33 @@ class FlorisImeService : LifecycleInputMethodService() {
             || prefs.physicalKeyboard.showOnScreenKeyboard.get()
     }
 
+    override fun onUpdateSelection(
+        oldSelStart: Int,
+        oldSelEnd: Int,
+        newSelStart: Int,
+        newSelEnd: Int,
+        candidatesStart: Int,
+        candidatesEnd: Int,
+    ) {
+        super.onUpdateSelection(oldSelStart, oldSelEnd, newSelStart, newSelEnd, candidatesStart, candidatesEnd)
+        if (newSelStart < 0 || newSelEnd < 0) {
+            return
+        }
+        val newSelection = K3TextRange(
+            start = newSelStart,
+            end = newSelEnd,
+        )
+        flogInfo { "onUpdateSelection new=$newSelection" }
+        imeController.updateStateBlocking {
+            handleUpdateSelection(newSelection)
+        }
+    }
+
     override fun onUpdateCursorAnchorInfo(cursorAnchorInfo: CursorAnchorInfo?) {
         if (cursorAnchorInfo == null) {
+            return
+        }
+        if (cursorAnchorInfo.selectionStart < 0 || cursorAnchorInfo.selectionEnd < 0) {
             return
         }
         val newSelection = K3TextRange(

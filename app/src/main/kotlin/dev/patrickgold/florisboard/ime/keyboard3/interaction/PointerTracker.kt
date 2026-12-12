@@ -163,6 +163,7 @@ class PointerTracker(
 
     context(scope: CoroutineScope)
     suspend fun handleDown(down: PointerInputChange, size: IntSize) {
+        glideTypingManager?.cancelPendingCommit()
         val lastUpKey = lastUpKeyState
 
         trackedPeekPointer.value?.let { trackedPointer ->
@@ -330,7 +331,12 @@ class PointerTracker(
                     }
                 } else {
                     val distSq = (move.position - trackedPointer.down.position).getDistanceSquared()
-                    if (distSq >= glideStartDistSq) {
+                    val moveNorm = move.position.normalized(size)
+                    val currentKey = touchKeyboard.findKey(
+                        layerId = imeController.snapshotState().touchLayerId,
+                        position = moveNorm,
+                    )
+                    if (shouldStartGlide(trackedPointer.downKey, currentKey, distSq, glideStartDistSq)) {
                         longPress.extendedJob?.cancel()
                         cancelMultiTap()
                         trackedOutputPointer.value = trackedPointer.copy(
@@ -338,7 +344,6 @@ class PointerTracker(
                             isGliding = true,
                         )
                         val downNorm = trackedPointer.down.position.normalized(size)
-                        val moveNorm = move.position.normalized(size)
                         glideTypingManager.onGlideAddPoint(GlideTypingGesture.Detector.Position(downNorm.x, downNorm.y))
                         glideTypingManager.onGlideAddPoint(GlideTypingGesture.Detector.Position(moveNorm.x, moveNorm.y))
                         glideTrail.value = listOf(trackedPointer.down.position, move.position)
@@ -542,7 +547,7 @@ fun rememberPointerTracker(
     val showSimplePopups by prefs.keyboard.popupEnabled.collectAsState()
     // TODO make configurable
     val peekDistanceSqMin = with(density) { 30.dp.toPx().pow(2) }
-    val glideStartDistSq = with(density) { 18.dp.toPx().pow(2) }
+    val glideStartDistSq = with(density) { 36.dp.toPx().pow(2) }
     val trackpadDeadzonePx = with(density) { 12.dp.toPx() }
     val trackpadStepXPx = with(density) { 14.dp.toPx() }
     val trackpadStepYPx = with(density) { 28.dp.toPx() }
@@ -631,4 +636,17 @@ internal fun isGlideEligibleKey(key: TouchKey): Boolean {
     val output = key.attrs.output as? K3String ?: return false
     val str = output.toText()
     return str.length == 1 && str[0].isLetter()
+}
+
+internal fun shouldStartGlide(
+    downKey: TouchKey,
+    currentKey: TouchKey?,
+    distSq: Float,
+    minDistSq: Float,
+): Boolean {
+    return distSq >= minDistSq &&
+        currentKey != null &&
+        currentKey != downKey &&
+        isGlideEligibleKey(downKey) &&
+        isGlideEligibleKey(currentKey)
 }

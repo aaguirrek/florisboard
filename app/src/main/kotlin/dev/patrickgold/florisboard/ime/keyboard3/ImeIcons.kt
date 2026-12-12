@@ -34,6 +34,7 @@ object ImeIcons {
     val Enter = flIcon("enter")
     val HideKeyboard = flIcon("hide_keyboard")
     val Incognito = flIcon("incognito")
+    val InputMethodPicker = flIcon("input_method_picker")
     val LanguageSwitch = flIcon("language_switch")
     val ClipboardPanel = flIcon("clipboard_panel")
     val MediaPanel = flIcon("media_panel")

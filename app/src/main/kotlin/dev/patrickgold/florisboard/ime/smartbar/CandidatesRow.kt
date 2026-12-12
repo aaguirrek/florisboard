@@ -208,11 +208,16 @@ private fun CandidateItem(
             verticalArrangement = Arrangement.Center,
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
+            val displayText = if (candidate is ClipboardSuggestionCandidate) {
+                formatClipboardPreviewText(candidate.text.toString())
+            } else {
+                candidate.text.toString()
+            }
             SnyggText(
                 elementName = "$elementName-text",
                 attributes = attributes,
                 selector = selector,
-                text = candidate.text.toString(),
+                text = displayText,
             )
             if (candidate.secondaryText != null) {
                 SnyggText(
@@ -223,5 +228,16 @@ private fun CandidateItem(
                 )
             }
         }
+    }
+}
+
+private val ClipboardWhitespaceRegex = Regex("[\\r\\n\\t\\s]+")
+
+internal fun formatClipboardPreviewText(raw: String): String {
+    val collapsed = raw.replace(ClipboardWhitespaceRegex, " ").trim()
+    return if (collapsed.length > 80) {
+        collapsed.take(79).trimEnd() + "…"
+    } else {
+        collapsed
     }
 }

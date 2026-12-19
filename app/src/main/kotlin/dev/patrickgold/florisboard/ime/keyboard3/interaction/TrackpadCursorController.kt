@@ -22,6 +22,8 @@ class TrackpadCursorController(
     private val deadzonePx: Float,
     private val stepXPx: Float,
     private val stepYPx: Float,
+    private val requireHorizontalActivation: Boolean = true,
+    private val allowVerticalSteps: Boolean = false,
 ) {
     data class CursorSteps(
         val dx: Int,
@@ -52,7 +54,13 @@ class TrackpadCursorController(
         if (!isActive) {
             val totalDx = x - downX
             val totalDy = y - downY
-            if (totalDx * totalDx + totalDy * totalDy < deadzonePx * deadzonePx) {
+            if (requireHorizontalActivation) {
+                val absDx = abs(totalDx)
+                val absDy = abs(totalDy)
+                if (absDx < deadzonePx || absDx <= absDy * 1.5f) {
+                    return CursorSteps(0, 0, false)
+                }
+            } else if (totalDx * totalDx + totalDy * totalDy < deadzonePx * deadzonePx) {
                 return CursorSteps(0, 0, false)
             }
             isActive = true
@@ -60,11 +68,15 @@ class TrackpadCursorController(
             lastX = x
             lastY = y
             accumulatedX = totalDx
-            accumulatedY = totalDy
+            accumulatedY = if (allowVerticalSteps) totalDy else 0f
         } else {
             becameActive = false
             accumulatedX += (x - lastX)
-            accumulatedY += (y - lastY)
+            if (allowVerticalSteps) {
+                accumulatedY += (y - lastY)
+            } else {
+                accumulatedY = 0f
+            }
             lastX = x
             lastY = y
         }
@@ -72,11 +84,12 @@ class TrackpadCursorController(
         val stepsX = if (stepXPx > 0f) (accumulatedX / stepXPx).toInt() else 0
         accumulatedX -= stepsX * stepXPx
 
-        val stepsY = if (stepYPx > 0f) (accumulatedY / stepYPx).toInt() else 0
-        accumulatedY -= stepsY * stepYPx
-
-        if (stepsX != 0 && abs(accumulatedY) < stepYPx * 0.75f) {
-            accumulatedY *= 0.5f
+        val stepsY = if (allowVerticalSteps && stepYPx > 0f) (accumulatedY / stepYPx).toInt() else 0
+        if (allowVerticalSteps) {
+            accumulatedY -= stepsY * stepYPx
+            if (stepsX != 0 && abs(accumulatedY) < stepYPx * 0.75f) {
+                accumulatedY *= 0.5f
+            }
         }
 
         return CursorSteps(stepsX, stepsY, becameActive)

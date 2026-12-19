@@ -57,8 +57,47 @@ class TrackpadCursorControllerTest : FunSpec({
         moveLeft.dy shouldBe 0
     }
 
-    test("vertical drag emits up and down steps") {
-        val controller = TrackpadCursorController(deadzonePx = 12f, stepXPx = 10f, stepYPx = 20f)
+    test("upward or diagonal thumb lift on spacebar never activates trackpad or emits ArrowUp") {
+        val controller = TrackpadCursorController(deadzonePx = 28f, stepXPx = 16f, stepYPx = 28f)
+        controller.onDown(200f, 500f)
+
+        // Pure upward slide while lifting thumb toward letters above spacebar
+        val upLift = controller.onMove(200f, 440f)
+        upLift.becameActive.shouldBeFalse()
+        upLift.dx shouldBe 0
+        upLift.dy shouldBe 0
+
+        // Diagonal slide (30px right, 35px up): not predominantly horizontal
+        val diagonalLift = controller.onMove(230f, 465f)
+        diagonalLift.becameActive.shouldBeFalse()
+        diagonalLift.dx shouldBe 0
+        diagonalLift.dy shouldBe 0
+    }
+
+    test("active horizontal spacebar scrub never emits vertical cursor steps") {
+        val controller = TrackpadCursorController(deadzonePx = 28f, stepXPx = 16f, stepYPx = 28f)
+        controller.onDown(200f, 500f)
+
+        val act = controller.onMove(240f, 495f)
+        act.becameActive.shouldBeTrue()
+        act.dx shouldBe 2
+        act.dy shouldBe 0
+
+        // Even a large vertical drift while scrubbing horizontally must never trigger DPAD_UP
+        val driftUp = controller.onMove(256f, 420f)
+        driftUp.becameActive.shouldBeFalse()
+        driftUp.dx shouldBe 1
+        driftUp.dy shouldBe 0
+    }
+
+    test("vertical drag emits up and down steps when 2D mode is explicitly enabled") {
+        val controller = TrackpadCursorController(
+            deadzonePx = 12f,
+            stepXPx = 10f,
+            stepYPx = 20f,
+            requireHorizontalActivation = false,
+            allowVerticalSteps = true,
+        )
         controller.onDown(100f, 100f)
 
         val downStep = controller.onMove(100f, 145f)
@@ -73,7 +112,13 @@ class TrackpadCursorControllerTest : FunSpec({
     }
 
     test("horizontal drift damping suppresses accidental line jumps during pure horizontal scrub") {
-        val controller = TrackpadCursorController(deadzonePx = 12f, stepXPx = 10f, stepYPx = 20f)
+        val controller = TrackpadCursorController(
+            deadzonePx = 12f,
+            stepXPx = 10f,
+            stepYPx = 20f,
+            requireHorizontalActivation = false,
+            allowVerticalSteps = true,
+        )
         controller.onDown(100f, 100f)
 
         // Move far right while drifting slightly down (5px at a time, well below 0.75 * 20 = 15px per step)

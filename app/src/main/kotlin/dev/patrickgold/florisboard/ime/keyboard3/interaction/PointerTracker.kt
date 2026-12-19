@@ -48,6 +48,7 @@ import dev.patrickgold.florisboard.ime.keyboard3.touch.TouchKey
 import dev.patrickgold.florisboard.ime.keyboard3.touch.TouchKeyboard
 import dev.patrickgold.florisboard.ime.text.gestures.GlideTypingGesture
 import dev.patrickgold.florisboard.ime.text.gestures.GlideTypingManager
+import dev.patrickgold.florisboard.ime.text.gestures.SwipeAction
 import dev.patrickgold.florisboard.ime.window.ImeFormFactor
 import dev.patrickgold.florisboard.ime.window.LocalWindowController
 import dev.patrickgold.jetpref.datastore.model.collectAsState
@@ -129,9 +130,10 @@ class PointerTracker(
     val glideTypingManager: GlideTypingManager? = null,
     val glideEnabled: Boolean = false,
     val glideStartDistSq: Float = 0f,
-    val trackpadDeadzonePx: Float = 36f,
-    val trackpadStepXPx: Float = 42f,
+    val trackpadDeadzonePx: Float = 84f,
+    val trackpadStepXPx: Float = 48f,
     val trackpadStepYPx: Float = 84f,
+    val spaceBarTrackpadEnabled: Boolean = true,
     val formFactorType: ImeFormFactor.Type = ImeFormFactor.Type.PHONE_PORTRAIT,
 ) {
     private val mutationGuard = Mutex()
@@ -139,6 +141,8 @@ class PointerTracker(
         deadzonePx = trackpadDeadzonePx,
         stepXPx = trackpadStepXPx,
         stepYPx = trackpadStepYPx,
+        requireHorizontalActivation = true,
+        allowVerticalSteps = false,
     )
 
     val trackedPeekPointer: StateFlow<TrackedPointer.Peek?>
@@ -286,7 +290,7 @@ class PointerTracker(
                     )
                 }
             }
-            if (downKey.isSuitableForSpaceBarDisplayOverride) {
+            if (spaceBarTrackpadEnabled && downKey.isSuitableForSpaceBarDisplayOverride) {
                 trackpadController.onDown(down.position.x, down.position.y)
             }
             interactionController.performFeedback(InteractionKind.KeyPress)
@@ -349,7 +353,7 @@ class PointerTracker(
                         glideTrail.value = listOf(trackedPointer.down.position, move.position)
                     }
                 }
-            } else if (trackedPointer.downKey.isSuitableForSpaceBarDisplayOverride) {
+            } else if (spaceBarTrackpadEnabled && trackedPointer.downKey.isSuitableForSpaceBarDisplayOverride) {
                 val steps = trackpadController.onMove(move.position.x, move.position.y)
                 if (steps.becameActive) {
                     longPress.extendedJob?.cancel()
@@ -545,11 +549,15 @@ fun rememberPointerTracker(
     val rootInsets by windowController.activeRootInsets.collectAsState()
     val formFactorType = rootInsets.formFactor.typeGuess
     val showSimplePopups by prefs.keyboard.popupEnabled.collectAsState()
+    val spaceBarSwipeLeft by prefs.gestures.spaceBarSwipeLeft.collectAsState()
+    val spaceBarSwipeRight by prefs.gestures.spaceBarSwipeRight.collectAsState()
+    val spaceBarTrackpadEnabled = spaceBarSwipeLeft == SwipeAction.MOVE_CURSOR_LEFT ||
+        spaceBarSwipeRight == SwipeAction.MOVE_CURSOR_RIGHT
     // TODO make configurable
     val peekDistanceSqMin = with(density) { 30.dp.toPx().pow(2) }
     val glideStartDistSq = with(density) { 36.dp.toPx().pow(2) }
-    val trackpadDeadzonePx = with(density) { 12.dp.toPx() }
-    val trackpadStepXPx = with(density) { 14.dp.toPx() }
+    val trackpadDeadzonePx = with(density) { 28.dp.toPx() }
+    val trackpadStepXPx = with(density) { 16.dp.toPx() }
     val trackpadStepYPx = with(density) { 28.dp.toPx() }
 
     val pointerTracker = remember(
@@ -560,6 +568,7 @@ fun rememberPointerTracker(
         trackpadDeadzonePx,
         trackpadStepXPx,
         trackpadStepYPx,
+        spaceBarTrackpadEnabled,
         formFactorType,
     ) {
         PointerTracker(
@@ -574,6 +583,7 @@ fun rememberPointerTracker(
             trackpadDeadzonePx = trackpadDeadzonePx,
             trackpadStepXPx = trackpadStepXPx,
             trackpadStepYPx = trackpadStepYPx,
+            spaceBarTrackpadEnabled = spaceBarTrackpadEnabled,
             formFactorType = formFactorType,
         )
     }

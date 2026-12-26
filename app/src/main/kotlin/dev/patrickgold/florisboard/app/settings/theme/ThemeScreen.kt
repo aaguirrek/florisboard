@@ -26,6 +26,7 @@ import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.Extension
 import androidx.compose.material.icons.filled.LightMode
 import androidx.compose.material.icons.filled.Shop
+import androidx.compose.material.icons.filled.Sync
 import androidx.compose.material.icons.filled.WbTwilight
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ListItemDefaults
@@ -46,20 +47,24 @@ import dev.patrickgold.florisboard.R
 import dev.patrickgold.florisboard.app.FlorisPreferenceStore
 import dev.patrickgold.florisboard.app.LocalNavController
 import dev.patrickgold.florisboard.app.Routes
+import dev.patrickgold.florisboard.app.components.FlorisScreenNg
 import dev.patrickgold.florisboard.app.components.ScrollableScreenColumn
 import dev.patrickgold.florisboard.app.components.SegmentedListColumn
 import dev.patrickgold.florisboard.app.enumDisplayEntriesOf
 import dev.patrickgold.florisboard.app.ext.ExtensionImportScreenType
 import dev.patrickgold.florisboard.ime.extension.ExtensionComponentName
 import dev.patrickgold.florisboard.ime.extension.ExtensionType
+import dev.patrickgold.florisboard.ime.theme.EffectiveThemeMode
 import dev.patrickgold.florisboard.ime.theme.LocalThemeController
 import dev.patrickgold.florisboard.ime.theme.PreferredThemeMode
-import dev.patrickgold.florisboard.app.components.FlorisScreenNg
+import dev.patrickgold.florisboard.ime.theme.WP_THEME_EXTENSION_ID
+import dev.patrickgold.florisboard.ime.theme.resolveEffectiveThemeName
 import dev.patrickgold.jetpref.datastore.model.collectAsState
 import dev.patrickgold.jetpref.datastore.ui.ColorPickerPreference
 import dev.patrickgold.jetpref.datastore.ui.ListPreference
 import dev.patrickgold.jetpref.datastore.ui.LocalTimePickerPreference
 import dev.patrickgold.jetpref.datastore.ui.Preference
+import dev.patrickgold.jetpref.datastore.ui.SwitchPreference
 import dev.patrickgold.jetpref.datastore.ui.isMaterialYou
 import org.florisboard.lib.compose.stringRes
 import org.florisboard.lib.snygg.color.ColorMappings
@@ -73,18 +78,62 @@ fun ThemeScreen() {
     val uriHandler = LocalUriHandler.current
 
     val themeIndex by themeController.effectiveThemeIndex.collectAsState()
+    val syncWithWpLauncher by prefs.theme.syncWithWpLauncher.collectAsState()
+    val wpTheme by themeController.wpLauncherThemeState.collectAsState()
     val mode by prefs.theme.mode.collectAsState()
     val dayThemeId by prefs.theme.dayThemeId.collectAsState()
     val nightThemeId by prefs.theme.nightThemeId.collectAsState()
+    val syncActive = syncWithWpLauncher && wpTheme != null
+    val hasWpThemeExtension = themeIndex.extensions.containsKey(WP_THEME_EXTENSION_ID)
+    val displayedDayThemeId = remember(dayThemeId, nightThemeId, syncActive, hasWpThemeExtension) {
+        resolveEffectiveThemeName(
+            themeMode = EffectiveThemeMode.DAY,
+            dayThemeId = dayThemeId,
+            nightThemeId = nightThemeId,
+            previewThemeId = null,
+            wpSyncActive = syncActive,
+            hasWpThemeExtension = hasWpThemeExtension,
+        )
+    }
+    val displayedNightThemeId = remember(dayThemeId, nightThemeId, syncActive, hasWpThemeExtension) {
+        resolveEffectiveThemeName(
+            themeMode = EffectiveThemeMode.NIGHT,
+            dayThemeId = dayThemeId,
+            nightThemeId = nightThemeId,
+            previewThemeId = null,
+            wpSyncActive = syncActive,
+            hasWpThemeExtension = hasWpThemeExtension,
+        )
+    }
 
     @Composable
     fun rememberThemeName(themeId: ExtensionComponentName): String {
         return remember(themeId, themeIndex) {
             themeIndex.extensions[themeId.extensionId]?.manifest?.themes
-                ?.first { it.id == themeId.componentId }
+                ?.firstOrNull { it.id == themeId.componentId }
                 ?.name
                 ?: themeId.toString()
         }
+    }
+
+    val currentWpTheme = wpTheme
+    val wpSyncSummary = when {
+        !syncWithWpLauncher -> stringRes(R.string.pref__theme__sync_with_wp_launcher__summary_off)
+        currentWpTheme != null -> {
+            val modeLabel = stringRes(
+                if (currentWpTheme.isDarkTheme) {
+                    R.string.pref__theme__sync_with_wp_launcher__mode_dark
+                } else {
+                    R.string.pref__theme__sync_with_wp_launcher__mode_light
+                }
+            )
+            stringRes(
+                R.string.pref__theme__sync_with_wp_launcher__summary_connected,
+                "mode" to modeLabel,
+                "color" to currentWpTheme.accentColorHex(),
+            )
+        }
+        else -> stringRes(R.string.pref__theme__sync_with_wp_launcher__summary_not_detected)
     }
 
     FlorisScreenNg(
@@ -93,58 +142,68 @@ fun ThemeScreen() {
     ) { contentPadding ->
         ScrollableScreenColumn(contentPadding) {
             SegmentedListColumn {
-                val countOffset = if (mode == PreferredThemeMode.FOLLOW_TIME) 2 else 0
-                val count = 4 + countOffset
+                val showSunTimes = !syncActive && mode == PreferredThemeMode.FOLLOW_TIME
+                val countOffset = if (showSunTimes) 2 else 0
+                val count = 5 + countOffset
+                SwitchPreference(
+                    prefs.theme.syncWithWpLauncher,
+                    shapes = ListItemDefaults.segmentedShapes(0, count),
+                    icon = Icons.Default.Sync,
+                    title = stringRes(R.string.pref__theme__sync_with_wp_launcher__label),
+                    summary = wpSyncSummary,
+                )
                 ListPreference(
                     prefs.theme.mode,
-                    shapes = ListItemDefaults.segmentedShapes(0, count),
+                    shapes = ListItemDefaults.segmentedShapes(1, count),
                     icon = Icons.Default.BrightnessAuto,
                     title = stringRes(R.string.pref__theme__mode__label),
                     entries = enumDisplayEntriesOf(PreferredThemeMode::class),
+                    enabledIf = { !syncActive },
                 )
-                if (mode == PreferredThemeMode.FOLLOW_TIME) {
+                if (showSunTimes) {
                     LocalTimePickerPreference(
                         prefs.theme.sunriseTime,
-                        shapes = ListItemDefaults.segmentedShapes(1, count),
+                        shapes = ListItemDefaults.segmentedShapes(2, count),
                         title = stringRes(R.string.pref__theme__sunrise_time__label),
                         icon = Icons.Default.WbTwilight,
                     )
                     LocalTimePickerPreference(
                         prefs.theme.sunsetTime,
-                        shapes = ListItemDefaults.segmentedShapes(2, count),
+                        shapes = ListItemDefaults.segmentedShapes(3, count),
                         title = stringRes(R.string.pref__theme__sunset_time__label),
                         icon = Icons.Default.Brightness2,
                     )
                 }
                 Preference(
-                    shapes = ListItemDefaults.segmentedShapes(1 + countOffset, count),
+                    shapes = ListItemDefaults.segmentedShapes(2 + countOffset, count),
                     icon = Icons.Default.LightMode,
                     title = stringRes(R.string.pref__theme__day),
-                    summary = rememberThemeName(dayThemeId),
-                    enabledIf = { prefs.theme.mode isNotEqualTo PreferredThemeMode.ALWAYS_NIGHT },
+                    summary = rememberThemeName(displayedDayThemeId),
+                    enabledIf = { syncActive || prefs.theme.mode isNotEqualTo PreferredThemeMode.ALWAYS_NIGHT },
                     onClick = {
                         navController.navigate(Routes.Settings.ThemeSelection(ThemeSelectionScreenAction.SELECT_DAY))
                     },
                 )
                 Preference(
-                    shapes = ListItemDefaults.segmentedShapes(2 + countOffset, count),
+                    shapes = ListItemDefaults.segmentedShapes(3 + countOffset, count),
                     icon = Icons.Default.DarkMode,
                     title = stringRes(R.string.pref__theme__night),
-                    summary = rememberThemeName(nightThemeId),
-                    enabledIf = { prefs.theme.mode isNotEqualTo PreferredThemeMode.ALWAYS_DAY },
+                    summary = rememberThemeName(displayedNightThemeId),
+                    enabledIf = { syncActive || prefs.theme.mode isNotEqualTo PreferredThemeMode.ALWAYS_DAY },
                     onClick = {
                         navController.navigate(Routes.Settings.ThemeSelection(ThemeSelectionScreenAction.SELECT_NIGHT))
                     },
                 )
                 ColorPickerPreference(
                     pref = prefs.theme.accentColor,
-                    shapes = ListItemDefaults.segmentedShapes(3 + countOffset, count),
+                    shapes = ListItemDefaults.segmentedShapes(4 + countOffset, count),
                     title = stringRes(R.string.pref__theme__theme_accent_color__label),
                     defaultValueLabel = stringRes(R.string.action__default),
                     icon = Icons.Default.ColorLens,
                     defaultColors = ColorMappings.colors,
                     showAlphaSlider = false,
                     enableAdvancedLayout = true,
+                    enabledIf = { !syncActive },
                     colorOverride = {
                         if (it.isMaterialYou(context)) {
                             Color.Unspecified

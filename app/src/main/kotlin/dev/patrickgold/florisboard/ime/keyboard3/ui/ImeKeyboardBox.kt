@@ -37,6 +37,7 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.takeOrElse
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -61,6 +62,7 @@ import dev.patrickgold.florisboard.ime.keyboard3.touch.TouchLayer
 import dev.patrickgold.florisboard.ime.keyboard3.touch.TouchModel
 import dev.patrickgold.florisboard.ime.theme.FlorisImeUi
 import dev.patrickgold.florisboard.ime.theme.ImeUiAttrs
+import dev.patrickgold.florisboard.ime.theme.LocalThemeController
 import dev.patrickgold.florisboard.ime.theme.putAttr
 import dev.patrickgold.florisboard.ime.window.ImeFormFactor
 import dev.patrickgold.florisboard.ime.window.ImeWindowMode
@@ -188,6 +190,9 @@ fun ImeKeyboardBox(
         val keyboardRowHeightDp = FlorisImeSizing.keyboardRowBaseHeight
         val peekLineWidthPx = with(density) { 8.dp.toPx() }
         val glideTrailWidthPx = with(density) { 4.dp.toPx() }
+        val effectiveAccentColor by LocalThemeController.current.effectiveAccentColor.collectAsState()
+        val glideTrailColor = effectiveAccentColor.takeOrElse { Color(0xFF0050EF) }.copy(alpha = 0.85f)
+        val glideTrailPath = remember { Path() }
 
         Box(
             modifier = modifier
@@ -217,15 +222,14 @@ fun ImeKeyboardBox(
                         }
                     }
                     if (glideShowTrail && glideTrail.size >= 2) {
-                        val trailPath = Path().apply {
-                            moveTo(glideTrail.first().x, glideTrail.first().y)
-                            for (i in 1 until glideTrail.size) {
-                                lineTo(glideTrail[i].x, glideTrail[i].y)
-                            }
+                        glideTrailPath.rewind()
+                        glideTrailPath.moveTo(glideTrail.first().x, glideTrail.first().y)
+                        for (i in 1 until glideTrail.size) {
+                            glideTrailPath.lineTo(glideTrail[i].x, glideTrail[i].y)
                         }
                         drawPath(
-                            path = trailPath,
-                            color = Color(0xFF0050EF).copy(alpha = 0.85f),
+                            path = glideTrailPath,
+                            color = glideTrailColor,
                             style = Stroke(
                                 width = glideTrailWidthPx,
                                 cap = StrokeCap.Round,

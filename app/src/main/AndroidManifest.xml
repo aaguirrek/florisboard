@@ -14,11 +14,16 @@
     <!-- Permission needed for online GIF search & media download when not in incognito mode -->
     <uses-permission android:name="android.permission.INTERNET"/>
 
+    <!-- Signature-protected permission to sync dark/light mode and accent color from WP Launcher -->
+    <uses-permission android:name="com.aistudio.metro82launcher.vqkrmx.permission.READ_THEME_SYNC"/>
+
     <!-- Android 11+ only: Define that FlorisBoard requests to see all apps that
           ship with an IME or Spell Check service. This is used to guide the user
           in the Settings Ui why FlorisBoard may not be working.
      -->
     <queries>
+        <package android:name="com.aistudio.metro82launcher.vqkrmx"/>
+        <provider android:authorities="com.aistudio.metro82launcher.vqkrmx.theme_sync"/>
         <intent>
             <action android:name="android.view.InputMethod"/>
         </intent>

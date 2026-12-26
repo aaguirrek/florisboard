@@ -47,18 +47,18 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.materialkolor.dynamicColorScheme
-import dev.patrickgold.florisboard.app.FlorisPreferenceStore
-import dev.patrickgold.jetpref.datastore.model.collectAsState
+import dev.patrickgold.florisboard.ime.theme.LocalThemeController
 import dev.patrickgold.jetpref.material.ui.checkeredBackground
 import org.florisboard.lib.snygg.color.getColor
 import org.florisboard.lib.snygg.color.systemAccentOrDefault
@@ -121,20 +121,20 @@ internal fun SnyggValueIcon(
     modifier: Modifier = Modifier,
     spec: SnyggValueIcon.Spec = SnyggValueIcon.Normal,
 ) {
-    val prefs by FlorisPreferenceStore
-    val context = LocalContext.current
-    val accentColor by prefs.theme.accentColor.collectAsState()
+    val accentColor by LocalThemeController.current.effectiveAccentColor.collectAsState()
 
     when (value) {
         is SnyggStaticColorValue -> {
             SnyggValueColorBox(modifier = modifier, spec = spec, backgroundColor = value.color)
         }
         is SnyggDynamicLightColorValue -> {
-            val colorScheme = dynamicColorScheme(systemAccentOrDefault(accentColor), isDark = false)
+            val seed = systemAccentOrDefault(accentColor)
+            val colorScheme = remember(seed) { dynamicColorScheme(seed, isDark = false) }
             SnyggValueColorBox(modifier = modifier, spec = spec, backgroundColor = colorScheme.getColor(value.colorName))
         }
         is SnyggDynamicDarkColorValue -> {
-            val colorScheme = dynamicColorScheme(systemAccentOrDefault(accentColor), isDark = true)
+            val seed = systemAccentOrDefault(accentColor)
+            val colorScheme = remember(seed) { dynamicColorScheme(seed, isDark = true) }
             SnyggValueColorBox(modifier = modifier, spec = spec, backgroundColor = colorScheme.getColor(value.colorName))
         }
 

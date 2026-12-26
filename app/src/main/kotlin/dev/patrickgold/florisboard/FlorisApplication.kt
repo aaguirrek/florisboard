@@ -41,6 +41,7 @@ import dev.patrickgold.florisboard.ime.nlp.NlpManager
 import dev.patrickgold.florisboard.ime.text.gestures.GlideTypingManager
 import dev.patrickgold.florisboard.ime.theme.SystemThemeMode
 import dev.patrickgold.florisboard.ime.theme.ThemeController
+import dev.patrickgold.florisboard.ime.theme.WpLauncherThemeSync
 import dev.patrickgold.florisboard.lib.crashutility.CrashUtility
 import dev.patrickgold.florisboard.lib.devtools.Flog
 import dev.patrickgold.florisboard.lib.devtools.LogTopic
@@ -83,6 +84,7 @@ class FlorisApplication : Application() {
     lateinit var storageController: AndroidStorageController
     lateinit var extensionController: ExtensionController
     lateinit var imeController: ImeController
+    lateinit var wpLauncherThemeSync: WpLauncherThemeSync
     lateinit var themeController: ThemeController
 
     val clipboardManager = lazy { ClipboardManager(this) }
@@ -111,10 +113,12 @@ class FlorisApplication : Application() {
                 clipboardManager = clipboardManager.value,
                 subtypeManager = subtypeManager.value,
             )
+            wpLauncherThemeSync = WpLauncherThemeSync(this)
             themeController = ThemeController(
                 storageController,
                 extensionController,
                 initialSystemThemeMode = resources.configuration.determineSystemThemeMode(),
+                wpLauncherThemeState = wpLauncherThemeSync.state,
             )
 
             FlorisEmojiCompat.init(this)
@@ -140,6 +144,7 @@ class FlorisApplication : Application() {
 
     fun init() {
         cacheDir?.deleteContentsRecursively()
+        wpLauncherThemeSync.start()
         scope.launch {
             val resultAppPrefs = FlorisPreferenceStore.initAndroid(
                 context = this@FlorisApplication,

@@ -45,7 +45,10 @@ import dev.patrickgold.florisboard.app.components.ScrollableScreenColumn
 import dev.patrickgold.florisboard.app.components.SegmentedListColumn
 import dev.patrickgold.florisboard.app.components.resetColors
 import dev.patrickgold.florisboard.ime.extension.ExtensionComponentName
+import dev.patrickgold.florisboard.ime.theme.EffectiveThemeMode
 import dev.patrickgold.florisboard.ime.theme.LocalThemeController
+import dev.patrickgold.florisboard.ime.theme.WP_THEME_EXTENSION_ID
+import dev.patrickgold.florisboard.ime.theme.resolveEffectiveThemeName
 import dev.patrickgold.florisboard.app.components.FlorisScreenNg
 import dev.patrickgold.jetpref.datastore.model.collectAsState
 import kotlinx.coroutines.launch
@@ -70,16 +73,34 @@ fun ThemeSelectionScreen(action: ThemeSelectionScreenAction?) {
     val grayColor = LocalContentColor.current.copy(alpha = 0.56f)
 
     val themeIndex by themeController.effectiveThemeIndex.collectAsState()
+    val syncActive by themeController.isWpLauncherSyncActive.collectAsState()
+    val dayThemeId by prefs.theme.dayThemeId.collectAsState()
+    val nightThemeId by prefs.theme.nightThemeId.collectAsState()
     val themeIdPref = remember(action) {
         when (action) {
             ThemeSelectionScreenAction.SELECT_DAY -> prefs.theme.dayThemeId
             ThemeSelectionScreenAction.SELECT_NIGHT -> prefs.theme.nightThemeId
         }
     }
+    val hasWpThemeExtension = themeIndex.extensions.containsKey(WP_THEME_EXTENSION_ID)
+    val effectiveSelectedThemeId = remember(action, dayThemeId, nightThemeId, syncActive, hasWpThemeExtension) {
+        resolveEffectiveThemeName(
+            themeMode = if (action == ThemeSelectionScreenAction.SELECT_DAY) {
+                EffectiveThemeMode.DAY
+            } else {
+                EffectiveThemeMode.NIGHT
+            },
+            dayThemeId = dayThemeId,
+            nightThemeId = nightThemeId,
+            previewThemeId = null,
+            wpSyncActive = syncActive,
+            hasWpThemeExtension = hasWpThemeExtension,
+        )
+    }
 
     val activeThemeId by themeIdPref.collectAsState()
-    DisposableEffect(activeThemeId) {
-        themeController.activePreviewThemeId.value = activeThemeId
+    DisposableEffect(effectiveSelectedThemeId) {
+        themeController.activePreviewThemeId.value = effectiveSelectedThemeId
         onDispose {
             themeController.activePreviewThemeId.value = null
         }
@@ -117,8 +138,8 @@ fun ThemeSelectionScreen(action: ThemeSelectionScreenAction?) {
                 val components = extension.manifest.themes.sortedBy { it.name }
                 SegmentedListColumn(title = extension.manifest.meta.title) {
                     for ((index, component) in components.withIndex()) key(extensionId, component.id) {
-                        val selected = activeThemeId.extensionId == extensionId &&
-                            activeThemeId.componentId == component.id
+                        val selected = effectiveSelectedThemeId.extensionId == extensionId &&
+                            effectiveSelectedThemeId.componentId == component.id
                         SegmentedListItem(
                             selected = selected,
                             onClick = { setTheme(extensionId, component.id) },

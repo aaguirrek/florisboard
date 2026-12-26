@@ -26,6 +26,7 @@ import androidx.compose.material.icons.filled.Preview
 import androidx.compose.material.icons.filled.SettingsBackupRestore
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -40,6 +41,7 @@ import dev.patrickgold.florisboard.app.components.ScrollableScreenColumn
 import dev.patrickgold.florisboard.app.components.SegmentedListColumn
 import dev.patrickgold.florisboard.app.enumDisplayEntriesOf
 import dev.patrickgold.florisboard.ime.core.DisplayLanguageNamesIn
+import dev.patrickgold.florisboard.ime.theme.LocalThemeController
 import dev.patrickgold.florisboard.lib.FlorisLocale
 import dev.patrickgold.florisboard.app.components.FlorisScreenNg
 import dev.patrickgold.jetpref.datastore.model.collectAsState
@@ -58,6 +60,10 @@ fun OtherScreen() {
     val prefs by FlorisPreferenceStore
     val navController = LocalNavController.current
     val context = LocalContext.current
+    val themeController = LocalThemeController.current
+    val syncWithWpLauncher by prefs.theme.syncWithWpLauncher.collectAsState()
+    val wpTheme by themeController.wpLauncherThemeState.collectAsState()
+    val syncActive = syncWithWpLauncher && wpTheme != null
 
     FlorisScreenNg(
         title = stringRes(R.string.settings__other__title),
@@ -72,6 +78,7 @@ fun OtherScreen() {
                     icon = Icons.Default.Palette,
                     title = stringRes(R.string.pref__other__settings_theme__label),
                     entries = enumDisplayEntriesOf(AppTheme::class),
+                    enabledIf = { !syncActive },
                 )
                 ColorPickerPreference(
                     pref = prefs.other.accentColor,
@@ -82,6 +89,7 @@ fun OtherScreen() {
                     defaultColors = ColorMappings.colors,
                     showAlphaSlider = false,
                     enableAdvancedLayout = true,
+                    enabledIf = { !syncActive },
                     colorOverride = {
                         if (it.isMaterialYou(context)) {
                             Color.Unspecified

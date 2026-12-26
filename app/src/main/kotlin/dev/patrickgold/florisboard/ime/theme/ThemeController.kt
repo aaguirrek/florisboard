@@ -17,6 +17,7 @@
 package dev.patrickgold.florisboard.ime.theme
 
 import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.graphics.Color
 import dev.patrickgold.florisboard.app.FlorisPreferenceStore
 import dev.patrickgold.florisboard.ime.extension.ExtensionComponentName
 import dev.patrickgold.florisboard.ime.extension.ExtensionController
@@ -33,6 +34,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flow
@@ -41,8 +43,71 @@ import kotlinx.coroutines.flow.stateIn
 import org.florisboard.lib.snygg.SnyggStylesheet
 import org.florisboard.lib.snygg.value.SnyggStaticColorValue
 import java.time.LocalTime
+import java.util.concurrent.ConcurrentHashMap
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
+
+const val WP_THEME_EXTENSION_ID = "io.github.supsm.wp_florisboard"
+val WP_DAY_THEME_ID = ExtensionComponentName(WP_THEME_EXTENSION_ID, "wp_light")
+val WP_NIGHT_THEME_ID = ExtensionComponentName(WP_THEME_EXTENSION_ID, "wp_dark")
+private val LEGACY_DAY_THEME_ID = extCoreTheme("floris_day")
+private val LEGACY_NIGHT_THEME_ID = extCoreTheme("floris_night")
+
+internal fun resolveEffectiveThemeMode(
+    themeMode: PreferredThemeMode,
+    systemThemeMode: SystemThemeMode,
+    sunriseTime: LocalTime,
+    sunsetTime: LocalTime,
+    localTime: LocalTime,
+    syncWithWpLauncher: Boolean,
+    wpTheme: WpLauncherThemeState?,
+): EffectiveThemeMode {
+    if (syncWithWpLauncher && wpTheme != null) {
+        return if (wpTheme.isDarkTheme) EffectiveThemeMode.NIGHT else EffectiveThemeMode.DAY
+    }
+    return when (themeMode) {
+        PreferredThemeMode.ALWAYS_DAY -> EffectiveThemeMode.DAY
+        PreferredThemeMode.ALWAYS_NIGHT -> EffectiveThemeMode.NIGHT
+        PreferredThemeMode.FOLLOW_SYSTEM -> when (systemThemeMode) {
+            SystemThemeMode.NIGHT -> EffectiveThemeMode.NIGHT
+            else -> EffectiveThemeMode.DAY
+        }
+        PreferredThemeMode.FOLLOW_TIME -> {
+            if (localTime in sunriseTime..sunsetTime) {
+                EffectiveThemeMode.DAY
+            } else {
+                EffectiveThemeMode.NIGHT
+            }
+        }
+    }
+}
+
+internal fun resolveEffectiveThemeName(
+    themeMode: EffectiveThemeMode,
+    dayThemeId: ExtensionComponentName,
+    nightThemeId: ExtensionComponentName,
+    previewThemeId: ExtensionComponentName?,
+    wpSyncActive: Boolean,
+    hasWpThemeExtension: Boolean,
+): ExtensionComponentName {
+    if (previewThemeId != null) return previewThemeId
+    return when (themeMode) {
+        EffectiveThemeMode.DAY -> {
+            if (wpSyncActive && hasWpThemeExtension && dayThemeId == LEGACY_DAY_THEME_ID) {
+                WP_DAY_THEME_ID
+            } else {
+                dayThemeId
+            }
+        }
+        EffectiveThemeMode.NIGHT -> {
+            if (wpSyncActive && hasWpThemeExtension && nightThemeId == LEGACY_NIGHT_THEME_ID) {
+                WP_NIGHT_THEME_ID
+            } else {
+                nightThemeId
+            }
+        }
+    }
+}
 
 /**
  * Provides the [ThemeController] instance this composition tree is associated with.
@@ -59,9 +124,11 @@ class ThemeController(
     storageController: StorageController,
     extensionController: ExtensionController,
     initialSystemThemeMode: SystemThemeMode = SystemThemeMode.UNKNOWN,
+    val wpLauncherThemeState: StateFlow<WpLauncherThemeState?> = MutableStateFlow(null),
 ) {
     private val prefs by FlorisPreferenceStore
     private val scope = CoroutineScope(Dispatchers.Default + SupervisorJob())
+    private val themeCache = ConcurrentHashMap<ExtensionComponentName, Theme>()
 
     val activeSystemThemeMode = MutableStateFlow(initialSystemThemeMode)
     val activePreviewThemeId = MutableStateFlow<ExtensionComponentName?>(null)
@@ -75,8 +142,28 @@ class ThemeController(
                 }
             }
         }
-        ThemeIndex(themeExtensions, mutableListOf())
-    }.stateIn(scope, SharingStarted.Eagerly, ThemeIndex(emptyMap(), mutableListOf()))
+        themeCache.clear()
+        ThemeIndex(themeExtensions)
+    }.stateIn(scope, SharingStarted.Eagerly, ThemeIndex(emptyMap()))
+
+    private val activeWpThemeFlow = combine(
+        prefs.theme.syncWithWpLauncher.asFlow(),
+        wpLauncherThemeState,
+    ) { syncEnabled, wpTheme ->
+        if (syncEnabled) wpTheme else null
+    }.distinctUntilChanged()
+
+    val isWpLauncherSyncActive: StateFlow<Boolean> = activeWpThemeFlow
+        .map { it != null }
+        .distinctUntilChanged()
+        .stateIn(scope, SharingStarted.Eagerly, false)
+
+    val effectiveAccentColor: StateFlow<Color> = combine(
+        prefs.theme.accentColor.asFlow(),
+        activeWpThemeFlow,
+    ) { userAccent, wpTheme ->
+        wpTheme?.accentColor ?: userAccent
+    }.distinctUntilChanged().stateIn(scope, SharingStarted.Eagerly, Color.Unspecified)
 
     private val effectiveLocalTime = flow {
         while (true) {
@@ -86,43 +173,68 @@ class ThemeController(
         }
     }
 
-    private val effectiveThemeMode = combine(
+    private data class LocalThemeSchedule(
+        val themeMode: PreferredThemeMode,
+        val systemThemeMode: SystemThemeMode,
+        val sunriseTime: LocalTime,
+        val sunsetTime: LocalTime,
+        val localTime: LocalTime,
+    )
+
+    private val localThemeSchedule = combine(
         prefs.theme.mode.asFlow(),
         activeSystemThemeMode,
         prefs.theme.sunriseTime.asFlow(),
         prefs.theme.sunsetTime.asFlow(),
         effectiveLocalTime,
     ) { themeMode, systemThemeMode, sunriseTime, sunsetTime, localTime ->
-        when (themeMode) {
-            PreferredThemeMode.ALWAYS_DAY -> EffectiveThemeMode.DAY
-            PreferredThemeMode.ALWAYS_NIGHT -> EffectiveThemeMode.NIGHT
-            PreferredThemeMode.FOLLOW_SYSTEM -> when (systemThemeMode) {
-                SystemThemeMode.NIGHT -> EffectiveThemeMode.NIGHT
-                else -> EffectiveThemeMode.DAY
-            }
-            PreferredThemeMode.FOLLOW_TIME -> {
-                val sunrise = sunriseTime.javaLocalTime
-                val sunset = sunsetTime.javaLocalTime
-                if (localTime in sunrise..sunset) {
-                    EffectiveThemeMode.DAY
-                } else {
-                    EffectiveThemeMode.NIGHT
-                }
-            }
-        }
+        LocalThemeSchedule(
+            themeMode = themeMode,
+            systemThemeMode = systemThemeMode,
+            sunriseTime = sunriseTime.javaLocalTime,
+            sunsetTime = sunsetTime.javaLocalTime,
+            localTime = localTime,
+        )
+    }
+
+    private val effectiveThemeMode = combine(
+        localThemeSchedule,
+        activeWpThemeFlow,
+    ) { schedule, wpTheme ->
+        resolveEffectiveThemeMode(
+            themeMode = schedule.themeMode,
+            systemThemeMode = schedule.systemThemeMode,
+            sunriseTime = schedule.sunriseTime,
+            sunsetTime = schedule.sunsetTime,
+            localTime = schedule.localTime,
+            syncWithWpLauncher = wpTheme != null,
+            wpTheme = wpTheme,
+        )
     }.distinctUntilChanged()
 
-    private val effectiveThemeName = combine(
+    private val wpSyncAndExtensionAvailable = combine(
+        isWpLauncherSyncActive,
+        effectiveThemeIndex,
+    ) { wpSyncActive, themeIndex ->
+        wpSyncActive to themeIndex.extensions.containsKey(WP_THEME_EXTENSION_ID)
+    }.distinctUntilChanged()
+
+    val effectiveThemeName: StateFlow<ExtensionComponentName> = combine(
         effectiveThemeMode,
         prefs.theme.dayThemeId.asFlow(),
         prefs.theme.nightThemeId.asFlow(),
         activePreviewThemeId,
-    ) { themeMode, dayThemeId, nightThemeId, previewThemeId ->
-        previewThemeId ?: when (themeMode) {
-            EffectiveThemeMode.DAY -> dayThemeId
-            EffectiveThemeMode.NIGHT -> nightThemeId
-        }
-    }.distinctUntilChanged()
+        wpSyncAndExtensionAvailable,
+    ) { themeMode, dayThemeId, nightThemeId, previewThemeId, (wpSyncActive, hasWpExt) ->
+        resolveEffectiveThemeName(
+            themeMode = themeMode,
+            dayThemeId = dayThemeId,
+            nightThemeId = nightThemeId,
+            previewThemeId = previewThemeId,
+            wpSyncActive = wpSyncActive,
+            hasWpThemeExtension = hasWpExt,
+        )
+    }.distinctUntilChanged().stateIn(scope, SharingStarted.Eagerly, WP_NIGHT_THEME_ID)
 
     val effectiveTheme = combine(
         storageController.activeStorage,
@@ -133,8 +245,8 @@ class ThemeController(
         if (previewThemeInfo != null) {
             return@combine previewThemeInfo
         }
-        val cachedInfo = themeIndex.cachedThemes.find { it.name == themeName }
-        if (cachedInfo != null) {
+        val cachedInfo = themeCache[themeName]
+        if (cachedInfo != null && cachedInfo.storage === storage) {
             return@combine cachedInfo
         }
         val themeExt = themeIndex.extensions[themeName.extensionId] ?:
@@ -153,7 +265,7 @@ class ThemeController(
         }.fold(
             onSuccess = { newStylesheet ->
                 val newInfo = Theme(themeName, themeConfig, newStylesheet, themeExtRef, storage, null)
-                themeIndex.cachedThemes.add(newInfo)
+                themeCache[themeName] = newInfo
                 newInfo
             },
             onFailure = { cause ->
@@ -166,8 +278,6 @@ class ThemeController(
 
     data class ThemeIndex(
         val extensions: Map<String, ThemeExtension>,
-        // TODO review this cache mechanism
-        val cachedThemes: MutableList<Theme>,
     )
 
     data class Theme(

@@ -53,6 +53,7 @@ import androidx.compose.material.icons.filled.SpaceBar
 import androidx.compose.material.icons.filled.Translate
 import androidx.compose.material.icons.filled.ViewColumn
 import androidx.compose.material.icons.filled.ViewStream
+import androidx.compose.material.icons.outlined.GifBox
 import androidx.compose.material.icons.outlined.StickyNote2
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -173,6 +174,7 @@ fun staticIcon3(value: K3Descriptor, context: Context): ImageVector? {
         ImeIcons.ClipboardPanel -> Icons.AutoMirrored.Outlined.Assignment
         ImeIcons.MediaPanel -> Icons.Default.SentimentSatisfiedAlt
         ImeIcons.StickersPanel -> Icons.Outlined.StickyNote2
+        ImeIcons.GifsPanel -> Icons.Outlined.GifBox
         ImeIcons.TextPanel -> context.vectorResource(R.drawable.ic_abc)
         ImeIcons.TextEditPanel -> Icons.Default.OpenWith
         ImeIcons.MergeLayout -> Icons.Default.ViewStream

@@ -556,6 +556,16 @@ class ImeController(
                         flags = state.flags.withImeUiMode(nextMode),
                     )
                 }
+                ImeActions.ShowGifsPanel -> {
+                    val nextMode = if (state.flags.imeUiMode == ImeUiMode.GIFS) {
+                        ImeUiMode.TEXT
+                    } else {
+                        ImeUiMode.GIFS
+                    }
+                    state = state.copy(
+                        flags = state.flags.withImeUiMode(nextMode),
+                    )
+                }
                 ImeActions.ShowClipboardPanel -> {
                     state = state.copy(
                         flags = state.flags.withImeUiMode(ImeUiMode.CLIPBOARD),

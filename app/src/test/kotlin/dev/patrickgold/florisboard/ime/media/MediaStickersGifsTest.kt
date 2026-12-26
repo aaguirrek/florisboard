@@ -130,4 +130,17 @@ class MediaStickersGifsTest : FunSpec({
         incognitoResult.second shouldBe false
         incognitoResult.first.shouldNotBeEmpty()
     }
+
+    test("GifSearchClient builds GIPHY trending and search URLs safely and returns null without key") {
+        GifSearchClient.buildGiphyRequestUrl("risa", "") shouldBe null
+        GifSearchClient.buildGiphyRequestUrl("risa", "   ") shouldBe null
+
+        GifSearchClient.buildGiphyRequestUrl("", "demo_key", limit = 16) shouldBe
+            "https://api.giphy.com/v1/gifs/trending?api_key=demo_key&limit=16&rating=g"
+        GifSearchClient.buildGiphyRequestUrl("Trending", "demo_key", limit = 24) shouldBe
+            "https://api.giphy.com/v1/gifs/trending?api_key=demo_key&limit=24&rating=g"
+
+        GifSearchClient.buildGiphyRequestUrl("café feliz", "demo_key", limit = 20) shouldBe
+            "https://api.giphy.com/v1/gifs/search?api_key=demo_key&q=caf%C3%A9+feliz&limit=20&rating=g&lang=es"
+    }
 })

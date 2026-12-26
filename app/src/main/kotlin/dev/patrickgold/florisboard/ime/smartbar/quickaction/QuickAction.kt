@@ -100,6 +100,7 @@ fun QuickAction.computeDisplayName(imeState: ImeState): String {
             ImeActions.Settings -> R.string.quick_action__settings
             ImeActions.ShowMediaPanel -> R.string.quick_action__ime_ui_mode_media
             ImeActions.ShowStickersPanel -> R.string.quick_action__ime_ui_mode_stickers
+            ImeActions.ShowGifsPanel -> R.string.quick_action__ime_ui_mode_gifs
             ImeActions.ShowClipboardPanel -> R.string.quick_action__ime_ui_mode_clipboard
             ImeActions.ShowTextEditPanel -> R.string.quick_action__ime_ui_mode_text_edit
             ImeActions.ShowWritingAssistPanel -> R.string.quick_action__ime_ui_mode_writing_assist
@@ -144,6 +145,7 @@ fun QuickAction.computeTooltip(imeState: ImeState): String {
             ImeActions.Settings -> R.string.quick_action__settings__tooltip
             ImeActions.ShowMediaPanel -> R.string.quick_action__ime_ui_mode_media__tooltip
             ImeActions.ShowStickersPanel -> R.string.quick_action__ime_ui_mode_stickers__tooltip
+            ImeActions.ShowGifsPanel -> R.string.quick_action__ime_ui_mode_gifs__tooltip
             ImeActions.ShowClipboardPanel -> R.string.quick_action__ime_ui_mode_clipboard__tooltip
             ImeActions.ShowTextEditPanel -> R.string.quick_action__ime_ui_mode_text_edit__tooltip
             ImeActions.ShowWritingAssistPanel -> R.string.quick_action__ime_ui_mode_writing_assist__tooltip

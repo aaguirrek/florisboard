@@ -89,9 +89,14 @@ data class QuickActionArrangement(
 
     fun ensureStickersActionPresent(): QuickActionArrangement {
         val stickersAction = QuickAction.InsertK3Descriptor(ImeActions.ShowStickersPanel)
-        if (stickersAction in this) return this
+        val gifsAction = QuickAction.InsertK3Descriptor(ImeActions.ShowGifsPanel)
+        val missingPrefix = buildList {
+            if (stickersAction !in this@QuickActionArrangement) add(stickersAction)
+            if (gifsAction !in this@QuickActionArrangement) add(gifsAction)
+        }
+        if (missingPrefix.isEmpty()) return this
         return copy(
-            dynamicActions = listOf(stickersAction) + dynamicActions,
+            dynamicActions = missingPrefix + dynamicActions,
         ).distinct()
     }
 
@@ -100,6 +105,7 @@ data class QuickActionArrangement(
             stickyAction = QuickAction.InsertK3Descriptor(ImeActions.ExternalVoiceInput),
             dynamicActions = listOf(
                 QuickAction.InsertK3Descriptor(ImeActions.ShowStickersPanel),
+                QuickAction.InsertK3Descriptor(ImeActions.ShowGifsPanel),
                 QuickAction.InsertK3Descriptor(ImeActions.ToggleFloatingWindow),
                 QuickAction.InsertK3Descriptor(ImeActions.ToggleResizeMode),
                 QuickAction.InsertK3Descriptor(ImeActions.Undo),

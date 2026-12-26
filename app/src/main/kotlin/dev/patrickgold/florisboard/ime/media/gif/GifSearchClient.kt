@@ -17,7 +17,9 @@
 package dev.patrickgold.florisboard.ime.media.gif
 
 import android.content.Context
+import dev.patrickgold.florisboard.BuildConfig
 import dev.patrickgold.florisboard.ime.media.emoji.foldDiacritics
+import dev.patrickgold.florisboard.ime.media.sticker.StickerFormatUtils
 import dev.patrickgold.florisboard.ime.media.sticker.StickerRenderer
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -33,9 +35,9 @@ import java.net.URL
 import java.net.URLEncoder
 
 object GifSearchClient {
-    private const val CONNECT_TIMEOUT_MS = 3500
-    private const val READ_TIMEOUT_MS = 3500
-    private const val MAX_GIF_BYTES = 4 * 1024 * 1024
+    private const val CONNECT_TIMEOUT_MS = 6000
+    private const val READ_TIMEOUT_MS = 8000
+    private const val MAX_GIF_BYTES = 8 * 1024 * 1024
 
     private val jsonParser = Json { ignoreUnknownKeys = true }
 
@@ -62,6 +64,24 @@ object GifSearchClient {
                 item.keywords.any { foldDiacritics(it).contains(q) }
         }
         return matches.ifEmpty { BuiltInReactions }
+    }
+
+    internal fun buildGiphyRequestUrl(
+        query: String,
+        apiKey: String,
+        limit: Int = 24,
+    ): String? {
+        val trimmedKey = apiKey.trim()
+        if (trimmedKey.isEmpty()) return null
+        val encKey = URLEncoder.encode(trimmedKey, "UTF-8")
+        val trimmedQuery = query.trim()
+        val safeLimit = limit.coerceIn(1, 50)
+        return if (trimmedQuery.isEmpty() || trimmedQuery.equals("trending", ignoreCase = true)) {
+            "https://api.giphy.com/v1/gifs/trending?api_key=$encKey&limit=$safeLimit&rating=g"
+        } else {
+            val encQ = URLEncoder.encode(trimmedQuery, "UTF-8")
+            "https://api.giphy.com/v1/gifs/search?api_key=$encKey&q=$encQ&limit=$safeLimit&rating=g&lang=es"
+        }
     }
 
     fun parseTenorResponse(json: String): List<GifItem> {
@@ -132,24 +152,28 @@ object GifSearchClient {
         }.getOrDefault(emptyList())
     }
 
-    suspend fun search(query: String, isIncognito: Boolean): Pair<List<GifItem>, Boolean> {
+    suspend fun search(
+        query: String,
+        isIncognito: Boolean,
+        apiKey: String = BuildConfig.GIPHY_API_KEY,
+    ): Pair<List<GifItem>, Boolean> {
         if (isIncognito) {
             return searchOffline(query) to false
         }
+        val requestUrl = buildGiphyRequestUrl(query, apiKey) ?: return searchOffline(query) to false
         return withContext(Dispatchers.IO) {
             val online = runCatching {
-                val q = query.trim().ifEmpty { "trending" }
-                val encoded = URLEncoder.encode(q, "UTF-8")
-                val url = URL("https://tenor.googleapis.com/v2/search?q=$encoded&key=LIVDSRZULELA&client_key=florisboard_fork&limit=16&media_filter=tinygif,nanogif")
-                val conn = (url.openConnection() as HttpURLConnection).apply {
+                val conn = (URL(requestUrl).openConnection() as HttpURLConnection).apply {
                     connectTimeout = CONNECT_TIMEOUT_MS
                     readTimeout = READ_TIMEOUT_MS
                     requestMethod = "GET"
+                    instanceFollowRedirects = true
+                    setRequestProperty("User-Agent", "FlorisBoard-Android")
                 }
                 try {
                     if (conn.responseCode in 200..299) {
                         val raw = conn.inputStream.bufferedReader().use { it.readText() }
-                        parseTenorResponse(raw)
+                        parseGiphyResponse(raw)
                     } else {
                         emptyList()
                     }
@@ -183,6 +207,8 @@ object GifSearchClient {
                     connectTimeout = CONNECT_TIMEOUT_MS
                     readTimeout = READ_TIMEOUT_MS
                     requestMethod = "GET"
+                    instanceFollowRedirects = true
+                    setRequestProperty("User-Agent", "FlorisBoard-Android")
                 }
                 try {
                     if (conn.responseCode in 200..299) {
@@ -203,13 +229,17 @@ object GifSearchClient {
                                 }
                             }
                         }
-                        if (tmp.renameTo(targetFile)) {
+                        val saved = if (tmp.renameTo(targetFile)) {
                             true
                         } else {
                             tmp.copyTo(targetFile, overwrite = true)
                             tmp.delete()
                             targetFile.exists()
                         }
+                        if (saved) {
+                            StickerFormatUtils.trimCacheDirectory(dir)
+                        }
+                        saved
                     } else {
                         false
                     }

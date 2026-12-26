@@ -350,23 +350,31 @@ class StickerEngineTest : FunSpec({
         }
     }
 
-    test("ImeUiMode.STICKERS round-trips cleanly through ImeStateFlags") {
-        val flags = dev.patrickgold.florisboard.ime.keyboard3.ImeStateFlags()
+    test("ImeUiMode.STICKERS and ImeUiMode.GIFS round-trip cleanly through ImeStateFlags") {
+        val stickersFlags = dev.patrickgold.florisboard.ime.keyboard3.ImeStateFlags()
             .withImeUiMode(dev.patrickgold.florisboard.ime.ImeUiMode.STICKERS)
-        flags.imeUiMode shouldBe dev.patrickgold.florisboard.ime.ImeUiMode.STICKERS
+        stickersFlags.imeUiMode shouldBe dev.patrickgold.florisboard.ime.ImeUiMode.STICKERS
+
+        val gifsFlags = dev.patrickgold.florisboard.ime.keyboard3.ImeStateFlags()
+            .withImeUiMode(dev.patrickgold.florisboard.ime.ImeUiMode.GIFS)
+        gifsFlags.imeUiMode shouldBe dev.patrickgold.florisboard.ime.ImeUiMode.GIFS
     }
 
-    test("QuickActionArrangement puts ShowStickersPanel first and upgrades legacy JSON without overriding user-hidden placement") {
+    test("QuickActionArrangement puts ShowStickersPanel and ShowGifsPanel first and preserves user-hidden placement") {
         val stickersAction = dev.patrickgold.florisboard.ime.smartbar.quickaction.QuickAction.InsertK3Descriptor(
             dev.patrickgold.florisboard.ime.keyboard3.ImeActions.ShowStickersPanel,
+        )
+        val gifsAction = dev.patrickgold.florisboard.ime.smartbar.quickaction.QuickAction.InsertK3Descriptor(
+            dev.patrickgold.florisboard.ime.keyboard3.ImeActions.ShowGifsPanel,
         )
         val mediaAction = dev.patrickgold.florisboard.ime.smartbar.quickaction.QuickAction.InsertK3Descriptor(
             dev.patrickgold.florisboard.ime.keyboard3.ImeActions.ShowMediaPanel,
         )
         val defaultArrangement = dev.patrickgold.florisboard.ime.smartbar.quickaction.QuickActionArrangement.Default
-        defaultArrangement.dynamicActions.first() shouldBe stickersAction
+        defaultArrangement.dynamicActions[0] shouldBe stickersAction
+        defaultArrangement.dynamicActions[1] shouldBe gifsAction
 
-        // Legacy saved arrangement without ShowStickersPanel gets it prepended automatically
+        // Legacy saved arrangement without ShowStickersPanel/ShowGifsPanel gets both prepended
         val legacy = dev.patrickgold.florisboard.ime.smartbar.quickaction.QuickActionArrangement(
             stickyAction = null,
             dynamicActions = listOf(mediaAction),
@@ -374,18 +382,21 @@ class StickerEngineTest : FunSpec({
         )
         val legacyJson = dev.patrickgold.florisboard.ime.smartbar.quickaction.QuickActionArrangement.Serializer.serialize(legacy)
         val upgraded = dev.patrickgold.florisboard.ime.smartbar.quickaction.QuickActionArrangement.Serializer.deserialize(legacyJson)
-        upgraded.dynamicActions.first() shouldBe stickersAction
+        upgraded.dynamicActions[0] shouldBe stickersAction
+        upgraded.dynamicActions[1] shouldBe gifsAction
         upgraded.dynamicActions shouldContain mediaAction
 
-        // User intentionally hiding ShowStickersPanel keeps it hidden
+        // User intentionally hiding ShowStickersPanel and ShowGifsPanel keeps them hidden
         val userHidden = dev.patrickgold.florisboard.ime.smartbar.quickaction.QuickActionArrangement(
             stickyAction = null,
             dynamicActions = listOf(mediaAction),
-            hiddenActions = listOf(stickersAction),
+            hiddenActions = listOf(stickersAction, gifsAction),
         )
         val hiddenJson = dev.patrickgold.florisboard.ime.smartbar.quickaction.QuickActionArrangement.Serializer.serialize(userHidden)
         val reloadedHidden = dev.patrickgold.florisboard.ime.smartbar.quickaction.QuickActionArrangement.Serializer.deserialize(hiddenJson)
         reloadedHidden.hiddenActions shouldContain stickersAction
+        reloadedHidden.hiddenActions shouldContain gifsAction
         reloadedHidden.dynamicActions.shouldNotContain(stickersAction)
+        reloadedHidden.dynamicActions.shouldNotContain(gifsAction)
     }
 })

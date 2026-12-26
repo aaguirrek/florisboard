@@ -23,7 +23,8 @@ enum class ImeUiMode(val value: Int) {
     TEXT_EDIT(3),
     VOICE(4),
     WRITING_ASSIST(5),
-    STICKERS(6);
+    STICKERS(6),
+    GIFS(7);
 
     companion object {
         fun fromInt(int: Int) = entries.firstOrNull { it.value == int } ?: TEXT

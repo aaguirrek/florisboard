@@ -74,6 +74,7 @@ configure<ApplicationExtension> {
         buildConfigField("String", "BUILD_COMMIT_HASH", "\"${getGitCommitHash().get()}\"")
         buildConfigField("String", "FLADDONS_API_VERSION", "\"v~draft2\"")
         buildConfigField("String", "FLADDONS_STORE_URL", "\"beta.addons.florisboard.org\"")
+        buildConfigField("String", "GIPHY_API_KEY", "\"${escapeBuildConfigString(resolveGiphyApiKey())}\"")
 
         sourceSets {
             maybeCreate("main").apply {
@@ -199,6 +200,7 @@ dependencies {
     implementation(libs.cache4k)
     implementation(libs.coil.compose)
     implementation(libs.coil.gif)
+    implementation(libs.coil.network.okhttp)
     implementation(libs.coil.video)
     implementation(libs.google.mlkit.subject.segmentation)
     implementation(libs.k3lp.core)
@@ -243,4 +245,26 @@ fun getGitCommitHash(short: Boolean = false): Provider<String> {
         }
     }
     return execProvider.standardOutput.asText.map { it.trim() }
+}
+
+fun resolveGiphyApiKey(): String {
+    System.getenv("GIPHY_API_KEY")?.trim()?.takeIf { it.isNotEmpty() }?.let { return it }
+    providers.gradleProperty("giphyApiKey").orNull?.trim()?.takeIf { it.isNotEmpty() }?.let { return it }
+    for (fileName in listOf(".env", "local.properties")) {
+        val candidate = rootProject.file(fileName)
+        if (!candidate.exists()) continue
+        candidate.useLines { lines ->
+            for (raw in lines) {
+                val line = raw.trim()
+                if (line.isEmpty() || line.startsWith("#") || !line.startsWith("GIPHY_API_KEY=")) continue
+                val value = line.substringAfter("=", "").trim().trim('"', '\'')
+                if (value.isNotEmpty()) return value
+            }
+        }
+    }
+    return ""
+}
+
+fun escapeBuildConfigString(value: String): String {
+    return value.replace("\\", "\\\\").replace("\"", "\\\"")
 }

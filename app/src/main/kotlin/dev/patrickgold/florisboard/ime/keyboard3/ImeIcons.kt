@@ -39,6 +39,7 @@ object ImeIcons {
     val ClipboardPanel = flIcon("clipboard_panel")
     val MediaPanel = flIcon("media_panel")
     val StickersPanel = flIcon("stickers_panel")
+    val GifsPanel = flIcon("gifs_panel")
     val TextPanel = flIcon("text_panel")
     val TextEditPanel = flIcon("text_edit_panel")
     val MergeLayout = flIcon("merge_layout")

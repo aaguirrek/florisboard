@@ -66,7 +66,7 @@ private var FlorisApplicationReference = WeakReference<FlorisApplication?>(null)
 
 // TODO this class is a mess
 @Suppress("unused")
-class FlorisApplication : Application() {
+class FlorisApplication : Application(), coil3.SingletonImageLoader.Factory {
     companion object {
         init {
             try {
@@ -76,6 +76,19 @@ class FlorisApplication : Application() {
         }
 
         fun getHack(): FlorisApplication = FlorisApplicationReference.get()!!
+    }
+
+    override fun newImageLoader(context: coil3.PlatformContext): coil3.ImageLoader {
+        return coil3.ImageLoader.Builder(context)
+            .components {
+                add(coil3.network.okhttp.OkHttpNetworkFetcherFactory())
+                if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.P) {
+                    add(coil3.gif.AnimatedImageDecoder.Factory())
+                } else {
+                    add(coil3.gif.GifDecoder.Factory())
+                }
+            }
+            .build()
     }
 
     private val mainHandler by lazy { Handler(mainLooper) }

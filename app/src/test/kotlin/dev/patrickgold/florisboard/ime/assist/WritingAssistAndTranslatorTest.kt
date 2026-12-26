@@ -101,6 +101,90 @@ class WritingAssistAndTranslatorTest : FunSpec({
             isIncognito = true,
         )
         enToEs.usedOnlineApi.shouldBeFalse()
+        enToEs.usedAi.shouldBeFalse()
         enToEs.translatedText.lowercase() shouldContain "buenas noches"
+    }
+
+    test("GeminiHeliumClient builds non-reasoning MINIMAL thinking requests for text and audio") {
+        val textReq = GeminiHeliumClient.buildTextRequestJson(
+            systemInstruction = "Corrige ortografía.",
+            userText = "hola mundo",
+            temperature = 0.1,
+        )
+        textReq shouldContain "\"thinkingLevel\":\"MINIMAL\""
+        textReq shouldContain "\"systemInstruction\""
+        textReq shouldContain "hola mundo"
+
+        val audioReq = GeminiHeliumClient.buildAudioTranscribeRequestJson(
+            localeTag = "es-PE",
+            audioBase64 = "UklGRg==",
+        )
+        audioReq shouldContain "\"thinkingLevel\":\"MINIMAL\""
+        audioReq shouldContain "\"mimeType\":\"audio/wav\""
+        audioReq shouldContain "\"data\":\"UklGRg==\""
+        audioReq shouldContain "es-PE"
+    }
+
+    test("GeminiHeliumClient parses text parts, skips thought parts, strips fences, and handles bad JSON") {
+        val withThought = """
+            {
+              "candidates": [
+                {
+                  "content": {
+                    "parts": [
+                      { "thought": true, "text": "thinking trace should be ignored" },
+                      { "text": "Hola, ¿qué tal?" }
+                    ]
+                  }
+                }
+              ]
+            }
+        """.trimIndent()
+        GeminiHeliumClient.parseGenerateContentText(withThought) shouldBe "Hola, ¿qué tal?"
+
+        val withFenceAndQuotes = """
+            {
+              "candidates": [
+                {
+                  "content": {
+                    "parts": [
+                      { "text": "```text\n\"Buenos días\"\n```" }
+                    ]
+                  }
+                }
+              ]
+            }
+        """.trimIndent()
+        GeminiHeliumClient.parseGenerateContentText(withFenceAndQuotes) shouldBe "Buenos días"
+
+        GeminiHeliumClient.parseGenerateContentText("{not json").shouldBeNull()
+        GeminiHeliumClient.parseGenerateContentText("""{"candidates":[]}""").shouldBeNull()
+    }
+
+    test("WritingAssistantEngine rewriteWithAi and composeWithAi strictly honor incognito mode") {
+        val rewritten = WritingAssistantEngine.rewriteWithAi(
+            text = "hola,tambien manana",
+            tone = WritingTone.FIX_GRAMMAR,
+            isIncognito = true,
+            apiKey = "fake-key-must-not-be-used",
+        )
+        rewritten.usedAi.shouldBeFalse()
+        rewritten.rewritten shouldBe "Hola, también mañana"
+
+        WritingAssistantEngine.composeWithAi(
+            prompt = "avisar que llegaré tarde",
+            tone = WritingTone.PROFESSIONAL,
+            length = ComposeLength.SHORT,
+            localeTag = "es-PE",
+            isIncognito = true,
+            apiKey = "fake-key-must-not-be-used",
+        ).shouldBeNull()
+
+        GeminiHeliumClient.transcribeAudio(
+            wavBytes = ByteArray(100),
+            localeTag = "es",
+            isIncognito = true,
+            apiKey = "fake-key-must-not-be-used",
+        ) shouldBe AudioTranscriptionResult.Unavailable("incognito_or_no_key")
     }
 })

@@ -360,19 +360,47 @@ class StickerEngineTest : FunSpec({
         gifsFlags.imeUiMode shouldBe dev.patrickgold.florisboard.ime.ImeUiMode.GIFS
     }
 
-    test("QuickActionArrangement puts ShowStickersPanel and ShowGifsPanel first and preserves user-hidden placement") {
+    test("QuickActionArrangement puts Samsung-style IA, Stickers, GIF, Clipboard first with sticky Mic and upgrades legacy arrangements") {
+        val aiAction = dev.patrickgold.florisboard.ime.smartbar.quickaction.QuickAction.InsertK3Descriptor(
+            dev.patrickgold.florisboard.ime.keyboard3.ImeActions.ShowWritingAssistPanel,
+        )
         val stickersAction = dev.patrickgold.florisboard.ime.smartbar.quickaction.QuickAction.InsertK3Descriptor(
             dev.patrickgold.florisboard.ime.keyboard3.ImeActions.ShowStickersPanel,
         )
         val gifsAction = dev.patrickgold.florisboard.ime.smartbar.quickaction.QuickAction.InsertK3Descriptor(
             dev.patrickgold.florisboard.ime.keyboard3.ImeActions.ShowGifsPanel,
         )
+        val clipboardAction = dev.patrickgold.florisboard.ime.smartbar.quickaction.QuickAction.InsertK3Descriptor(
+            dev.patrickgold.florisboard.ime.keyboard3.ImeActions.ShowClipboardPanel,
+        )
+        val micAction = dev.patrickgold.florisboard.ime.smartbar.quickaction.QuickAction.InsertK3Descriptor(
+            dev.patrickgold.florisboard.ime.keyboard3.ImeActions.ExternalVoiceInput,
+        )
+        val settingsAction = dev.patrickgold.florisboard.ime.smartbar.quickaction.QuickAction.InsertK3Descriptor(
+            dev.patrickgold.florisboard.ime.keyboard3.ImeActions.Settings,
+        )
         val mediaAction = dev.patrickgold.florisboard.ime.smartbar.quickaction.QuickAction.InsertK3Descriptor(
             dev.patrickgold.florisboard.ime.keyboard3.ImeActions.ShowMediaPanel,
         )
         val defaultArrangement = dev.patrickgold.florisboard.ime.smartbar.quickaction.QuickActionArrangement.Default
-        defaultArrangement.dynamicActions[0] shouldBe stickersAction
-        defaultArrangement.dynamicActions[1] shouldBe gifsAction
+        defaultArrangement.stickyAction shouldBe micAction
+        defaultArrangement.dynamicActions[0] shouldBe aiAction
+        defaultArrangement.dynamicActions[1] shouldBe stickersAction
+        defaultArrangement.dynamicActions[2] shouldBe gifsAction
+        defaultArrangement.dynamicActions[3] shouldBe clipboardAction
+
+        // One-time Samsung migration promotes primary 4 actions, pins Mic sticky, and retains prior sticky/other tools
+        val beta09Saved = dev.patrickgold.florisboard.ime.smartbar.quickaction.QuickActionArrangement(
+            stickyAction = settingsAction,
+            dynamicActions = listOf(stickersAction, gifsAction, mediaAction, clipboardAction),
+            hiddenActions = listOf(aiAction),
+        )
+        val samsungUpgraded = beta09Saved.applySamsungToolbarOrder()
+        samsungUpgraded.stickyAction shouldBe micAction
+        samsungUpgraded.dynamicActions.take(4) shouldBe listOf(aiAction, stickersAction, gifsAction, clipboardAction)
+        samsungUpgraded.dynamicActions shouldContain settingsAction
+        samsungUpgraded.dynamicActions shouldContain mediaAction
+        samsungUpgraded.hiddenActions.shouldNotContain(aiAction)
 
         // Legacy saved arrangement without ShowStickersPanel/ShowGifsPanel gets both prepended
         val legacy = dev.patrickgold.florisboard.ime.smartbar.quickaction.QuickActionArrangement(

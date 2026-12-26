@@ -27,14 +27,15 @@ import androidx.compose.material.icons.outlined.Build
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Keyboard
 import androidx.compose.material.icons.outlined.Palette
-import androidx.compose.material.icons.outlined.StickyNote2
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.vectorResource
 import dev.patrickgold.florisboard.R
 import dev.patrickgold.florisboard.app.LocalNavController
 import dev.patrickgold.florisboard.app.Routes
@@ -134,7 +135,7 @@ fun HomeScreen() {
                 )
                 Preference(
                     shapes = ListItemDefaults.segmentedShapes(3, count),
-                    icon = Icons.Outlined.StickyNote2,
+                    icon = ImageVector.vectorResource(R.drawable.ic_sticker),
                     title = stringRes(R.string.settings__stickers__title),
                     summary = stringRes(
                         R.string.sticker_studio__settings_entry_summary,

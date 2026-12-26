@@ -100,21 +100,47 @@ data class QuickActionArrangement(
         ).distinct()
     }
 
+    fun applySamsungToolbarOrder(): QuickActionArrangement {
+        val micAction = QuickAction.InsertK3Descriptor(ImeActions.ExternalVoiceInput)
+        val primaryActions = listOf(
+            QuickAction.InsertK3Descriptor(ImeActions.ShowWritingAssistPanel),
+            QuickAction.InsertK3Descriptor(ImeActions.ShowStickersPanel),
+            QuickAction.InsertK3Descriptor(ImeActions.ShowGifsPanel),
+            QuickAction.InsertK3Descriptor(ImeActions.ShowClipboardPanel),
+        )
+        val primarySet = primaryActions.toSet()
+        val relocatedSticky = stickyAction?.takeIf { it != micAction && it !in primarySet }
+        val remainingDynamic = buildList {
+            if (relocatedSticky != null) add(relocatedSticky)
+            dynamicActions.forEach { action ->
+                if (action != micAction && action !in primarySet) {
+                    add(action)
+                }
+            }
+        }
+        val remainingHidden = hiddenActions.filter { it != micAction && it !in primarySet }
+        return QuickActionArrangement(
+            stickyAction = micAction,
+            dynamicActions = primaryActions + remainingDynamic,
+            hiddenActions = remainingHidden,
+        ).distinct()
+    }
+
     companion object {
         val Default = QuickActionArrangement(
             stickyAction = QuickAction.InsertK3Descriptor(ImeActions.ExternalVoiceInput),
             dynamicActions = listOf(
+                QuickAction.InsertK3Descriptor(ImeActions.ShowWritingAssistPanel),
                 QuickAction.InsertK3Descriptor(ImeActions.ShowStickersPanel),
                 QuickAction.InsertK3Descriptor(ImeActions.ShowGifsPanel),
+                QuickAction.InsertK3Descriptor(ImeActions.ShowClipboardPanel),
+                QuickAction.InsertK3Descriptor(ImeActions.ShowMediaPanel),
+                QuickAction.InsertK3Descriptor(ImeActions.Settings),
                 QuickAction.InsertK3Descriptor(ImeActions.ToggleFloatingWindow),
                 QuickAction.InsertK3Descriptor(ImeActions.ToggleResizeMode),
                 QuickAction.InsertK3Descriptor(ImeActions.Undo),
                 QuickAction.InsertK3Descriptor(ImeActions.Redo),
-                QuickAction.InsertK3Descriptor(ImeActions.ShowClipboardPanel),
                 QuickAction.InsertK3Descriptor(ImeActions.ShowTextEditPanel),
-                QuickAction.InsertK3Descriptor(ImeActions.ShowWritingAssistPanel),
-                QuickAction.InsertK3Descriptor(ImeActions.Settings),
-                QuickAction.InsertK3Descriptor(ImeActions.ShowMediaPanel),
                 QuickAction.InsertK3Descriptor(ImeActions.ToggleCompactLayout),
                 QuickAction.InsertK3Descriptor(ImeActions.ToggleAutocorrect),
                 QuickAction.InsertK3Descriptor(ImeActions.TogglePersonalizedLearning),

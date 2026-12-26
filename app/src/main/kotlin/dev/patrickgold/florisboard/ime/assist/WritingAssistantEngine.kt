@@ -16,16 +16,22 @@
 
 package dev.patrickgold.florisboard.ime.assist
 
+import dev.patrickgold.florisboard.BuildConfig
 import java.text.Normalizer
 import java.util.Locale
 
 enum class WritingTone(val label: String) {
-    FIX_GRAMMAR("Grammar"),
-    PROFESSIONAL("Formal"),
-    CASUAL("Casual"),
-    POLITE("Polite"),
-    CONCISE("Concise"),
+    FIX_GRAMMAR("Ortografía"),
+    PROFESSIONAL("Profesional"),
+    CASUAL("Informal"),
+    POLITE("Amable"),
+    CONCISE("Resumir"),
     SOCIAL("Social"),
+}
+
+enum class ComposeLength(val label: String) {
+    SHORT("Corto"),
+    MEDIUM("Medio"),
 }
 
 data class WritingAssistResult(
@@ -33,6 +39,7 @@ data class WritingAssistResult(
     val rewritten: String,
     val changed: Boolean,
     val detectedLang: String,
+    val usedAi: Boolean = false,
 )
 
 object WritingAssistantEngine {
@@ -152,6 +159,112 @@ object WritingAssistantEngine {
             rewritten = rewritten,
             changed = rewritten != text,
             detectedLang = lang,
+            usedAi = false,
+        )
+    }
+
+    fun buildToneSystemInstruction(tone: WritingTone): String {
+        val styleRule = when (tone) {
+            WritingTone.FIX_GRAMMAR ->
+                "Corrige ortografía, tildes, gramática y puntuación de forma natural sin cambiar el sentido ni el registro."
+            WritingTone.PROFESSIONAL ->
+                "Reescribe en un tono profesional, claro y respetuoso, adecuado para trabajo o correo."
+            WritingTone.CASUAL ->
+                "Reescribe en un tono cercano, natural y relajado, ideal para chat cotidiano."
+            WritingTone.POLITE ->
+                "Reescribe en un tono muy amable, considerado y cortés."
+            WritingTone.CONCISE ->
+                "Resume y acorta el texto manteniendo únicamente las ideas esenciales, eliminando relleno."
+            WritingTone.SOCIAL ->
+                "Reescribe con un estilo expresivo para redes sociales e incluye entre 1 y 3 emojis relevantes."
+        }
+        return buildString {
+            append("Eres el asistente de escritura del teclado. ")
+            append(styleRule)
+            append(" Mantén EXACTAMENTE el mismo idioma del texto de entrada. ")
+            append("Conserva nombres propios, números, menciones y enlaces intactos. ")
+            append("Devuelve ÚNICAMENTE el texto reescrito, sin introducciones, sin opciones ni comillas.")
+        }
+    }
+
+    suspend fun rewriteWithAi(
+        text: String,
+        tone: WritingTone,
+        isIncognito: Boolean,
+        apiKey: String = BuildConfig.GEMINI_API_KEY,
+    ): WritingAssistResult {
+        val trimmed = text.trim()
+        if (trimmed.isEmpty()) {
+            return WritingAssistResult(text, text, changed = false, detectedLang = "es", usedAi = false)
+        }
+        if (isIncognito || apiKey.isBlank()) {
+            return rewrite(text, tone)
+        }
+        val aiText = GeminiHeliumClient.generateText(
+            systemInstruction = buildToneSystemInstruction(tone),
+            userText = trimmed,
+            isIncognito = false,
+            temperature = if (tone == WritingTone.FIX_GRAMMAR) 0.1 else 0.35,
+            apiKey = apiKey,
+        )
+        return if (aiText != null) {
+            WritingAssistResult(
+                original = text,
+                rewritten = aiText,
+                changed = aiText != text,
+                detectedLang = detectLanguage(trimmed),
+                usedAi = true,
+            )
+        } else {
+            rewrite(text, tone)
+        }
+    }
+
+    suspend fun composeWithAi(
+        prompt: String,
+        tone: WritingTone,
+        length: ComposeLength,
+        localeTag: String,
+        isIncognito: Boolean,
+        apiKey: String = BuildConfig.GEMINI_API_KEY,
+    ): WritingAssistResult? {
+        val trimmed = prompt.trim()
+        if (trimmed.isEmpty() || isIncognito || apiKey.isBlank()) {
+            return null
+        }
+        val lengthRule = when (length) {
+            ComposeLength.SHORT -> "1 a 2 oraciones breves"
+            ComposeLength.MEDIUM -> "un párrafo corto de 3 a 4 oraciones"
+        }
+        val toneRule = when (tone) {
+            WritingTone.FIX_GRAMMAR -> "natural y correcto"
+            WritingTone.PROFESSIONAL -> "profesional y claro"
+            WritingTone.CASUAL -> "informal y cercano"
+            WritingTone.POLITE -> "amable y cortés"
+            WritingTone.CONCISE -> "directo y conciso"
+            WritingTone.SOCIAL -> "expresivo para redes sociales con 1 a 3 emojis relevantes"
+        }
+        val langHint = localeTag.trim().ifEmpty { "es" }
+        val systemInstruction = buildString {
+            append("Eres el redactor de mensajes del teclado. ")
+            append("Redacta un mensaje listo para enviar basado en la instrucción del usuario. ")
+            append("Extensión: $lengthRule. Tono: $toneRule. ")
+            append("Escribe en el mismo idioma de la instrucción (si es ambiguo, usa el idioma: $langHint). ")
+            append("Devuelve ÚNICAMENTE el mensaje final, sin asunto inventado ni explicaciones ni comillas.")
+        }
+        val drafted = GeminiHeliumClient.generateText(
+            systemInstruction = systemInstruction,
+            userText = trimmed,
+            isIncognito = false,
+            temperature = 0.45,
+            apiKey = apiKey,
+        ) ?: return null
+        return WritingAssistResult(
+            original = trimmed,
+            rewritten = drafted,
+            changed = drafted != trimmed,
+            detectedLang = detectLanguage(drafted),
+            usedAi = true,
         )
     }
 

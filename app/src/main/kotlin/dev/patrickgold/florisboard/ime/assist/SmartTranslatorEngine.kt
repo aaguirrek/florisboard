@@ -16,6 +16,7 @@
 
 package dev.patrickgold.florisboard.ime.assist
 
+import dev.patrickgold.florisboard.BuildConfig
 import dev.patrickgold.florisboard.ime.media.emoji.foldDiacritics
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -44,6 +45,7 @@ data class TranslationResult(
     val resolvedSource: String,
     val target: String,
     val usedOnlineApi: Boolean,
+    val usedAi: Boolean = false,
 )
 
 object SmartTranslatorEngine {
@@ -284,11 +286,12 @@ object SmartTranslatorEngine {
         source: TranslateLang,
         target: TranslateLang,
         isIncognito: Boolean,
+        apiKey: String = BuildConfig.GEMINI_API_KEY,
     ): TranslationResult {
         val (resolvedSource, resolvedTarget) = resolveLanguages(text, source, target)
         val trimmed = text.trim()
         if (trimmed.isEmpty()) {
-            return TranslationResult("", resolvedSource, resolvedTarget, usedOnlineApi = false)
+            return TranslationResult("", resolvedSource, resolvedTarget, usedOnlineApi = false, usedAi = false)
         }
         if (isIncognito) {
             return TranslationResult(
@@ -296,7 +299,40 @@ object SmartTranslatorEngine {
                 resolvedSource = resolvedSource,
                 target = resolvedTarget,
                 usedOnlineApi = false,
+                usedAi = false,
             )
+        }
+        if (apiKey.isNotBlank()) {
+            val targetName = TranslateLang.entries.firstOrNull { it.code == resolvedTarget }?.label ?: resolvedTarget
+            val sourceClause = if (source == TranslateLang.AUTO) {
+                "Detecta automáticamente el idioma de origen."
+            } else {
+                val sourceName = source.label
+                "El idioma de origen es $sourceName ($resolvedSource)."
+            }
+            val systemInstruction = buildString {
+                append("Eres el traductor del teclado. ")
+                append("Traduce el mensaje del usuario de forma natural al idioma $targetName ($resolvedTarget). ")
+                append("$sourceClause ")
+                append("Conserva emojis, saltos de línea, nombres propios y enlaces. ")
+                append("Devuelve ÚNICAMENTE la traducción final, sin comillas ni notas adicionales.")
+            }
+            val aiTranslated = GeminiHeliumClient.generateText(
+                systemInstruction = systemInstruction,
+                userText = trimmed,
+                isIncognito = false,
+                temperature = 0.15,
+                apiKey = apiKey,
+            )
+            if (aiTranslated != null) {
+                return TranslationResult(
+                    translatedText = aiTranslated,
+                    resolvedSource = resolvedSource,
+                    target = resolvedTarget,
+                    usedOnlineApi = true,
+                    usedAi = true,
+                )
+            }
         }
         return withContext(Dispatchers.IO) {
             val onlineText = runCatching {
@@ -326,6 +362,7 @@ object SmartTranslatorEngine {
                     resolvedSource = resolvedSource,
                     target = resolvedTarget,
                     usedOnlineApi = true,
+                    usedAi = false,
                 )
             } else {
                 TranslationResult(
@@ -333,6 +370,7 @@ object SmartTranslatorEngine {
                     resolvedSource = resolvedSource,
                     target = resolvedTarget,
                     usedOnlineApi = false,
+                    usedAi = false,
                 )
             }
         }

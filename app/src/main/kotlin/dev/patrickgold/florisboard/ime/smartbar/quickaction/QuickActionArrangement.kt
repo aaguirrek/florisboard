@@ -87,10 +87,19 @@ data class QuickActionArrangement(
         )
     }
 
+    fun ensureStickersActionPresent(): QuickActionArrangement {
+        val stickersAction = QuickAction.InsertK3Descriptor(ImeActions.ShowStickersPanel)
+        if (stickersAction in this) return this
+        return copy(
+            dynamicActions = listOf(stickersAction) + dynamicActions,
+        ).distinct()
+    }
+
     companion object {
         val Default = QuickActionArrangement(
             stickyAction = QuickAction.InsertK3Descriptor(ImeActions.ExternalVoiceInput),
             dynamicActions = listOf(
+                QuickAction.InsertK3Descriptor(ImeActions.ShowStickersPanel),
                 QuickAction.InsertK3Descriptor(ImeActions.ToggleFloatingWindow),
                 QuickAction.InsertK3Descriptor(ImeActions.ToggleResizeMode),
                 QuickAction.InsertK3Descriptor(ImeActions.Undo),
@@ -127,7 +136,8 @@ data class QuickActionArrangement(
         }
 
         override fun deserialize(value: String): QuickActionArrangement {
-            return QuickActionJsonConfig.decodeFromString(value)
+            return QuickActionJsonConfig.decodeFromString<QuickActionArrangement>(value)
+                .ensureStickersActionPresent()
         }
     }
 }

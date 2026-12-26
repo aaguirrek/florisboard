@@ -784,6 +784,7 @@ abstract class FlorisPreferenceModel : PreferenceModel() {
             "smartbar__action_arrangement" -> {
                 val arrangement = QuickActionJsonConfig.decodeFromString<QuickActionArrangement>(entry.rawValue)
                 var newArrangement = arrangement.migrateToK3Descriptors()
+                newArrangement = newArrangement.ensureStickersActionPresent()
                 QuickActionArrangement.Default.forEach { defaultAction ->
                     if (defaultAction !in newArrangement) {
                         newArrangement = newArrangement.copy(

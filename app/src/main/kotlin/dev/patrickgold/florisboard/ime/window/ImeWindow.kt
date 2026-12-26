@@ -64,6 +64,7 @@ import dev.patrickgold.florisboard.ime.keyboard3.LocalImeController
 import dev.patrickgold.florisboard.ime.keyboard3.interaction.InteractionKind
 import dev.patrickgold.florisboard.ime.keyboard3.interaction.LocalInteractionController
 import dev.patrickgold.florisboard.ime.media.MediaInputLayout
+import dev.patrickgold.florisboard.ime.media.MediaTab
 import dev.patrickgold.florisboard.ime.sheet.BottomSheetWindow
 import dev.patrickgold.florisboard.ime.text.TextEditPanelLayout
 import dev.patrickgold.florisboard.ime.text.TextInputLayout
@@ -234,7 +235,8 @@ private fun ImeInnerWindow() {
         Column {
             when (activeImeUiMode) {
                 ImeUiMode.TEXT -> TextInputLayout()
-                ImeUiMode.MEDIA -> ProvideActualLayoutDirection { MediaInputLayout() }
+                ImeUiMode.MEDIA -> ProvideActualLayoutDirection { MediaInputLayout(initialTab = MediaTab.EMOJI) }
+                ImeUiMode.STICKERS -> ProvideActualLayoutDirection { MediaInputLayout(initialTab = MediaTab.STICKERS) }
                 ImeUiMode.CLIPBOARD -> ProvideActualLayoutDirection { ClipboardInputLayout() }
                 ImeUiMode.TEXT_EDIT -> ProvideActualLayoutDirection { TextEditPanelLayout() }
                 ImeUiMode.VOICE -> ProvideActualLayoutDirection { VoiceInputPanel() }

@@ -16,9 +16,7 @@
 
 package dev.patrickgold.florisboard.app
 
-import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalConfiguration
 import dev.patrickgold.florisboard.app.settings.theme.ColorPreferenceSerializer
 import dev.patrickgold.florisboard.app.settings.theme.DisplayKbdAfterDialogs
 import dev.patrickgold.florisboard.app.settings.theme.SnyggLevel
@@ -104,10 +102,8 @@ abstract class FlorisPreferenceModel : PreferenceModel() {
             key = "clipboard__history_num_grid_columns_landscape",
             default = CLIPBOARD_HISTORY_NUM_GRID_COLUMNS_AUTO,
         )
-        @Composable
-        fun historyNumGridColumns(): PreferenceData<Int> {
-            val configuration = LocalConfiguration.current
-            return if (configuration.isOrientationPortrait()) {
+        fun historyNumGridColumns(isPortrait: Boolean): PreferenceData<Int> {
+            return if (isPortrait) {
                 historyNumGridColumnsPortrait
             } else {
                 historyNumGridColumnsLandscape
@@ -617,6 +613,10 @@ abstract class FlorisPreferenceModel : PreferenceModel() {
         val samsungToolbarApplied = boolean(
             key = "smartbar__samsung_toolbar_applied",
             default = false,
+        )
+        val toolbarOrderVersion = int(
+            key = "smartbar__toolbar_order_version",
+            default = 0,
         )
     }
 

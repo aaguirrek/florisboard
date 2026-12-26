@@ -104,9 +104,9 @@ data class QuickActionArrangement(
         val micAction = QuickAction.InsertK3Descriptor(ImeActions.ExternalVoiceInput)
         val primaryActions = listOf(
             QuickAction.InsertK3Descriptor(ImeActions.ShowWritingAssistPanel),
+            QuickAction.InsertK3Descriptor(ImeActions.ShowClipboardPanel),
             QuickAction.InsertK3Descriptor(ImeActions.ShowStickersPanel),
             QuickAction.InsertK3Descriptor(ImeActions.ShowGifsPanel),
-            QuickAction.InsertK3Descriptor(ImeActions.ShowClipboardPanel),
         )
         val primarySet = primaryActions.toSet()
         val relocatedSticky = stickyAction?.takeIf { it != micAction && it !in primarySet }
@@ -131,9 +131,9 @@ data class QuickActionArrangement(
             stickyAction = QuickAction.InsertK3Descriptor(ImeActions.ExternalVoiceInput),
             dynamicActions = listOf(
                 QuickAction.InsertK3Descriptor(ImeActions.ShowWritingAssistPanel),
+                QuickAction.InsertK3Descriptor(ImeActions.ShowClipboardPanel),
                 QuickAction.InsertK3Descriptor(ImeActions.ShowStickersPanel),
                 QuickAction.InsertK3Descriptor(ImeActions.ShowGifsPanel),
-                QuickAction.InsertK3Descriptor(ImeActions.ShowClipboardPanel),
                 QuickAction.InsertK3Descriptor(ImeActions.ShowMediaPanel),
                 QuickAction.InsertK3Descriptor(ImeActions.Settings),
                 QuickAction.InsertK3Descriptor(ImeActions.ToggleFloatingWindow),

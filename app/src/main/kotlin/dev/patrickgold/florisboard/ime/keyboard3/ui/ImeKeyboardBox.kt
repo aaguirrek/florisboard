@@ -198,9 +198,9 @@ fun ImeKeyboardBox(
             modifier = modifier
                 .layout { measurable, constraints ->
                     val effConstraints = Constraints.fixed(
-                        width = constraints.maxWidth,
+                        width = constraints.maxWidth.coerceAtLeast(0),
                         height = with(density) {
-                            (keyboardRowHeightDp * activeTouchKeyboard.rowCount).roundToPx()
+                            (keyboardRowHeightDp * activeTouchKeyboard.rowCount).roundToPx().coerceAtLeast(0)
                         },
                     )
                     val placeable = measurable.measure(effConstraints)
@@ -274,8 +274,8 @@ fun ImeKeyboardBox(
                     modifier = Modifier
                         .layout { measurable, constraints ->
                             val effConstraints = Constraints.fixed(
-                                width = (constraints.maxWidth * touchKey.bounds.width - 2 * keyMarginHPx).fastRoundToInt(),
-                                height = (constraints.maxHeight * touchKey.bounds.height - 2 * keyMarginVPx).fastRoundToInt(),
+                                width = (constraints.maxWidth * touchKey.bounds.width - 2 * keyMarginHPx).fastRoundToInt().coerceAtLeast(0),
+                                height = (constraints.maxHeight * touchKey.bounds.height - 2 * keyMarginVPx).fastRoundToInt().coerceAtLeast(0),
                             )
                             val placeable = measurable.measure(effConstraints)
                             val offset = IntOffset(

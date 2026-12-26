@@ -172,10 +172,11 @@ class FlorisApplication : Application(), coil3.SingletonImageLoader.Factory {
             )
             Log.i("PREFS", resultNoBackupPrefs.toString())
             val prefs by FlorisPreferenceStore
-            if (!prefs.smartbar.samsungToolbarApplied.get()) {
+            if (prefs.smartbar.toolbarOrderVersion.get() < 2) {
                 val current = prefs.smartbar.actionArrangement.get()
                 prefs.smartbar.actionArrangement.set(current.applySamsungToolbarOrder())
                 prefs.smartbar.samsungToolbarApplied.set(true)
+                prefs.smartbar.toolbarOrderVersion.set(2)
             }
             preferenceStoreLoaded.value = true
         }

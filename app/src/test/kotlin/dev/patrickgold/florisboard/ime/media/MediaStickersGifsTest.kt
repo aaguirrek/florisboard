@@ -20,24 +20,25 @@ import dev.patrickgold.florisboard.ime.media.gif.GifSearchClient
 import dev.patrickgold.florisboard.ime.media.sticker.StickerCatalog
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.collections.shouldBeEmpty
+import io.kotest.matchers.collections.shouldContain
 import io.kotest.matchers.collections.shouldHaveSize
 import io.kotest.matchers.collections.shouldNotBeEmpty
 import io.kotest.matchers.ints.shouldBeGreaterThanOrEqual
 import io.kotest.matchers.shouldBe
 
 class MediaStickersGifsTest : FunSpec({
-    test("StickerCatalog ships 3 built-in packs and searches diacritic-insensitively across ES and EN") {
-        StickerCatalog.BuiltInPacks shouldHaveSize 3
-        StickerCatalog.allStickers().size shouldBeGreaterThanOrEqual 24
+    test("StickerCatalog ships 4 built-in packs and searches diacritic-insensitively across ES and EN") {
+        StickerCatalog.BuiltInPacks shouldHaveSize 4
+        StickerCatalog.allStickers().size shouldBeGreaterThanOrEqual 80
 
         val heart = StickerCatalog.search("corazon")
-        heart.map { it.id } shouldBe listOf("react_love")
+        heart.map { it.id } shouldContain "react_love"
 
         val coffee = StickerCatalog.search("cafe")
-        coffee.map { it.id } shouldBe listOf("react_coffee")
+        coffee.map { it.id } shouldContain "react_coffee"
 
         val metro = StickerCatalog.search("cobalto")
-        metro.map { it.id } shouldBe listOf("metro_cobalto")
+        metro.map { it.id } shouldContain "metro_cobalto"
     }
 
     test("GifSearchClient parses Tenor v2 JSON responses cleanly and rejects unsafe URLs") {

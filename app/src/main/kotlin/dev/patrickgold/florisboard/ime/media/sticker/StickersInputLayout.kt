@@ -19,13 +19,13 @@ package dev.patrickgold.florisboard.ime.media.sticker
 import android.content.ClipDescription
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -36,6 +36,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
@@ -47,7 +48,6 @@ import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
-import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -61,10 +61,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.takeOrElse
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -76,6 +78,7 @@ import dev.patrickgold.florisboard.ime.keyboard3.ImeActions
 import dev.patrickgold.florisboard.ime.keyboard3.LocalImeController
 import dev.patrickgold.florisboard.ime.keyboard3.interaction.InteractionKind
 import dev.patrickgold.florisboard.ime.keyboard3.interaction.LocalInteractionController
+import dev.patrickgold.florisboard.ime.keyboard3.interaction.showShortToast
 import dev.patrickgold.florisboard.ime.keyboard3.ui.ImeKeyButton
 import dev.patrickgold.florisboard.ime.theme.FlorisImeUi
 import dev.patrickgold.florisboard.ime.theme.LocalThemeController
@@ -84,19 +87,12 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.florisboard.lib.compose.stringRes
-import org.florisboard.lib.snygg.SnyggSelector
-import org.florisboard.lib.snygg.ui.SnyggBox
-import org.florisboard.lib.snygg.ui.SnyggButton
-import org.florisboard.lib.snygg.ui.SnyggColumn
-import org.florisboard.lib.snygg.ui.SnyggIcon
-import org.florisboard.lib.snygg.ui.SnyggRow
-import org.florisboard.lib.snygg.ui.SnyggText
 
 private const val SECTION_RECENTS = "__recents__"
 private const val SECTION_FAVORITES = "__favorites__"
 
 /**
- * Standalone Stickers panel (`ImeUiMode.STICKERS`), completely independent from Emojis and GIFs.
+ * Standalone Stickers panel (`ImeUiMode.STICKERS`) styled in authentic Windows Phone 8.1 Metro.
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -112,6 +108,20 @@ fun StickersInputLayout(
     val stickerStore = remember(context) { context.stickerPackStore().value }
     val libraryState by stickerStore.libraryState.collectAsState()
 
+    val effectiveAccentColor by LocalThemeController.current.effectiveAccentColor.collectAsState()
+    val effectiveThemeName by LocalThemeController.current.effectiveThemeName.collectAsState()
+    val isLightTheme = remember(effectiveThemeName) {
+        val id = effectiveThemeName.componentId
+        id.contains("light", ignoreCase = true) || id.contains("day", ignoreCase = true)
+    }
+    val accent = effectiveAccentColor.takeOrElse { Color(0xFF0050EF) }
+    val onAccent = if (accent.luminance() > 0.55f) Color.Black else Color.White
+    val canvasColor = if (isLightTheme) Color.White else Color.Black
+    val surfaceColor = if (isLightTheme) Color(0xFFF0F0F0) else Color(0xFF1A1A1A)
+    val primaryText = if (isLightTheme) Color.Black else Color.White
+    val mutedText = if (isLightTheme) Color(0xFF666666) else Color(0xFF9A9A9A)
+    val dividerColor = if (isLightTheme) Color(0xFFE0E0E0) else Color(0xFF262626)
+
     var isStickerSearch by remember { mutableStateOf(false) }
     var selectedSection by remember { mutableStateOf<String?>(null) }
 
@@ -126,10 +136,10 @@ fun StickersInputLayout(
         val acceptsPng = acceptedMimes.any { ClipDescription.compareMimeTypes("image/png", it) }
         scope.launch {
             val prepared = withContext(Dispatchers.IO) {
-                val file = if (sticker.isCustomFile) {
-                    stickerStore.resolveStickerFile(sticker)
-                } else {
-                    StickerRenderer.renderToWebpFile(context, sticker)
+                val file = when {
+                    sticker.isCustomFile -> stickerStore.resolveStickerFile(sticker)
+                    sticker.isBundledAsset -> StickerRenderer.ensureAssetStickerFile(context, sticker)
+                    else -> StickerRenderer.renderToWebpFile(context, sticker)
                 } ?: return@withContext null
                 val mime = sticker.mimeType.ifBlank { "image/webp" }
                 val pngTwin = if (!sticker.isAnimated && mime == "image/webp" && !acceptsWebp && acceptsPng) {
@@ -157,12 +167,76 @@ fun StickersInputLayout(
         }
     }
 
+    val sendRemoteSticker: (RemoteStickerResult) -> Unit = { remote ->
+        interactionController.performFeedback(InteractionKind.KeyPress)
+        val acceptedMimes = imeState.editor.info.contentMimeTypes
+        val acceptsWebp = acceptedMimes.any { ClipDescription.compareMimeTypes("image/webp", it) }
+        val acceptsPng = acceptedMimes.any { ClipDescription.compareMimeTypes("image/png", it) }
+        scope.launch {
+            val prepared = withContext(Dispatchers.IO) {
+                val (file, mime) = OnlineStickerSearchClient.prepareRemoteStickerFile(
+                    context = context,
+                    item = remote,
+                    isIncognito = isIncognito,
+                ) ?: return@withContext null
+                val pngTwin = if (!remote.isAnimated && mime == "image/webp" && !acceptsWebp && acceptsPng) {
+                    StickerRenderer.ensurePngTwinForFile(context, file, remote.id)
+                } else {
+                    null
+                }
+                Triple(file, mime, pngTwin)
+            }
+            if (prepared != null) {
+                val (file, mime, pngTwin) = prepared
+                withContext(Dispatchers.Main) {
+                    imeController.updateState {
+                        emitMediaFile(
+                            file = file,
+                            description = remote.label,
+                            mimeTypes = listOf(mime),
+                            fallbackPngFile = pngTwin,
+                            fallbackText = remote.label,
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    val saveRemoteSticker: (RemoteStickerResult) -> Unit = { remote ->
+        interactionController.performFeedback(InteractionKind.KeyPress)
+        scope.launch {
+            val saved = withContext(Dispatchers.IO) {
+                val (file, _) = OnlineStickerSearchClient.prepareRemoteStickerFile(
+                    context = context,
+                    item = remote,
+                    isIncognito = isIncognito,
+                ) ?: return@withContext null
+                val bytes = runCatching { file.readBytes() }.getOrNull() ?: return@withContext null
+                stickerStore.saveRawStickerToSavedPack(
+                    bytes = bytes,
+                    originalName = "${remote.packName}_${remote.id}",
+                    label = remote.label,
+                    keywords = listOf(remote.packName, remote.source.displayName),
+                )
+            }
+            if (saved != null) {
+                interactionController.showShortToast("Sticker guardado en Guardados")
+            }
+        }
+    }
+
     if (isStickerSearch) {
         StickerSearchLayout(
             onSelectSticker = { sticker ->
                 sendSticker(sticker)
                 isStickerSearch = false
             },
+            onSelectRemoteSticker = { remote ->
+                sendRemoteSticker(remote)
+                isStickerSearch = false
+            },
+            onSaveRemoteSticker = saveRemoteSticker,
             onClose = { isStickerSearch = false },
         )
         return
@@ -171,8 +245,6 @@ fun StickersInputLayout(
     val allPacks = remember(libraryState) { stickerStore.allPacks(libraryState) }
     val recents = remember(libraryState) { stickerStore.recentStickers(libraryState) }
     val favorites = remember(libraryState) { stickerStore.favoriteStickers(libraryState) }
-    val effectiveAccentColor by LocalThemeController.current.effectiveAccentColor.collectAsState()
-    val accentColor = effectiveAccentColor.takeOrElse { Color(0xFF0050EF) }
 
     val resolvedSection = when {
         selectedSection == SECTION_RECENTS && recents.isNotEmpty() -> SECTION_RECENTS
@@ -190,198 +262,220 @@ fun StickersInputLayout(
         }
     }
 
-    SnyggColumn(
-        elementName = FlorisImeUi.Media.elementName,
+    Column(
         modifier = modifier
             .fillMaxWidth()
-            .height(FlorisImeSizing.imeUiHeight()),
+            .height(FlorisImeSizing.imeUiHeight())
+            .background(canvasColor),
     ) {
+        // WP 8.1 Pivot pack bar + pinned Studio '+' button
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .horizontalScroll(rememberScrollState())
-                .padding(horizontal = 6.dp, vertical = 4.dp),
+                .height(42.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
+            Row(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxHeight()
+                    .horizontalScroll(rememberScrollState()),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                if (recents.isNotEmpty()) {
+                    StickerPivotTab(
+                        isSelected = resolvedSection == SECTION_RECENTS,
+                        accent = accent,
+                        onClick = { selectedSection = SECTION_RECENTS },
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.History,
+                            contentDescription = stringRes(R.string.sticker_studio__recents),
+                            tint = if (resolvedSection == SECTION_RECENTS) primaryText else mutedText,
+                            modifier = Modifier.size(18.dp),
+                        )
+                    }
+                }
+                if (favorites.isNotEmpty()) {
+                    StickerPivotTab(
+                        isSelected = resolvedSection == SECTION_FAVORITES,
+                        accent = accent,
+                        onClick = { selectedSection = SECTION_FAVORITES },
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Star,
+                            contentDescription = stringRes(R.string.sticker_studio__favorites),
+                            tint = if (resolvedSection == SECTION_FAVORITES) primaryText else mutedText,
+                            modifier = Modifier.size(18.dp),
+                        )
+                    }
+                }
+                allPacks.forEach { pack ->
+                    val isSelected = resolvedSection == pack.id
+                    StickerPivotTab(
+                        isSelected = isSelected,
+                        accent = accent,
+                        onClick = { selectedSection = pack.id },
+                    ) {
+                        Text(
+                            text = pack.name,
+                            color = if (isSelected) primaryText else mutedText,
+                            fontSize = 14.sp,
+                            fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+            }
             Box(
                 modifier = Modifier
-                    .clip(RectangleShape)
-                    .background(accentColor)
-                    .clickable { FlorisImeService.launchStickerStudio() }
-                    .padding(horizontal = 10.dp, vertical = 6.dp),
+                    .width(1.dp)
+                    .height(22.dp)
+                    .background(dividerColor, RectangleShape),
+            )
+            Box(
+                modifier = Modifier
+                    .width(42.dp)
+                    .fillMaxHeight()
+                    .clickable { FlorisImeService.launchStickerStudio() },
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(
                     imageVector = Icons.Default.Add,
                     contentDescription = stringRes(R.string.sticker_studio__title),
-                    tint = Color.White,
-                    modifier = Modifier.size(18.dp),
+                    tint = accent,
+                    modifier = Modifier.size(22.dp),
                 )
             }
-            if (recents.isNotEmpty()) {
-                val isSelected = resolvedSection == SECTION_RECENTS
-                SnyggBox(
-                    elementName = FlorisImeUi.Key.elementName,
-                    selector = if (isSelected) SnyggSelector.PRESSED else SnyggSelector.NONE,
-                    clickAndSemanticsModifier = Modifier
-                        .clickable { selectedSection = SECTION_RECENTS }
-                        .padding(horizontal = 10.dp, vertical = 6.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    SnyggIcon(
-                        elementName = FlorisImeUi.Key.elementName,
-                        selector = if (isSelected) SnyggSelector.PRESSED else SnyggSelector.NONE,
-                        imageVector = Icons.Default.History,
-                        contentDescription = stringRes(R.string.sticker_studio__recents),
-                        modifier = Modifier.size(18.dp),
-                    )
-                }
-            }
-            if (favorites.isNotEmpty()) {
-                val isSelected = resolvedSection == SECTION_FAVORITES
-                SnyggBox(
-                    elementName = FlorisImeUi.Key.elementName,
-                    selector = if (isSelected) SnyggSelector.PRESSED else SnyggSelector.NONE,
-                    clickAndSemanticsModifier = Modifier
-                        .clickable { selectedSection = SECTION_FAVORITES }
-                        .padding(horizontal = 10.dp, vertical = 6.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    SnyggIcon(
-                        elementName = FlorisImeUi.Key.elementName,
-                        selector = if (isSelected) SnyggSelector.PRESSED else SnyggSelector.NONE,
-                        imageVector = Icons.Default.Star,
-                        contentDescription = stringRes(R.string.sticker_studio__favorites),
-                        modifier = Modifier.size(18.dp),
-                    )
-                }
-            }
-            allPacks.forEach { pack ->
-                val isSelected = resolvedSection == pack.id
-                SnyggBox(
-                    elementName = FlorisImeUi.Key.elementName,
-                    selector = if (isSelected) SnyggSelector.PRESSED else SnyggSelector.NONE,
-                    clickAndSemanticsModifier = Modifier
-                        .clickable { selectedSection = pack.id }
-                        .padding(horizontal = 10.dp, vertical = 6.dp),
-                ) {
-                    SnyggText(
-                        elementName = FlorisImeUi.Key.elementName,
-                        selector = if (isSelected) SnyggSelector.PRESSED else SnyggSelector.NONE,
-                        text = pack.name,
-                    )
-                }
-            }
         }
-
-        LazyVerticalGrid(
-            columns = GridCells.Fixed(4),
+        Box(
             modifier = Modifier
-                .weight(1f)
                 .fillMaxWidth()
-                .padding(horizontal = 6.dp, vertical = 4.dp),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            items(visibleStickers, key = { it.id }) { sticker ->
-                val isFav = sticker.id in libraryState.favoriteIds
-                if (sticker.isCustomFile) {
-                    val file = remember(sticker.filePath) { stickerStore.resolveStickerFile(sticker) }
-                    Box(
-                        modifier = Modifier
-                            .aspectRatio(1f)
-                            .clip(RectangleShape)
-                            .background(Color(0xFF141414))
-                            .border(1.dp, if (isFav) accentColor else Color(0xFF333333), RectangleShape)
-                            .combinedClickable(
-                                onClick = { sendSticker(sticker) },
-                                onLongClick = {
-                                    interactionController.performFeedback(InteractionKind.KeyPress)
-                                    scope.launch { stickerStore.toggleFavorite(sticker.id) }
-                                },
-                            ),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        if (file != null) {
-                            AsyncImage(
-                                model = file,
-                                contentDescription = sticker.label,
-                                contentScale = ContentScale.Fit,
-                                modifier = Modifier
-                                    .fillMaxSize()
-                                    .padding(4.dp),
-                            )
+                .height(1.dp)
+                .background(dividerColor, RectangleShape),
+        )
+
+        if (visibleStickers.isEmpty()) {
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth(),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = "Sin stickers en este paquete",
+                    color = mutedText,
+                    fontSize = 13.sp,
+                )
+            }
+        } else {
+            LazyVerticalGrid(
+                columns = GridCells.Fixed(4),
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth(),
+                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                items(visibleStickers, key = { it.id }) { sticker ->
+                    val isFav = sticker.id in libraryState.favoriteIds
+                    if (sticker.isCustomFile || sticker.isBundledAsset) {
+                        val imageModel: Any? = remember(sticker.filePath, sticker.assetPath) {
+                            when {
+                                sticker.isCustomFile -> stickerStore.resolveStickerFile(sticker)
+                                sticker.isBundledAsset -> "file:///android_asset/${sticker.assetPath}"
+                                else -> null
+                            }
                         }
-                        if (sticker.isAnimated) {
-                            Text(
-                                text = stringRes(R.string.sticker_studio__animated_badge),
-                                color = Color.White,
-                                fontSize = 8.sp,
-                                fontWeight = FontWeight.Bold,
-                                modifier = Modifier
-                                    .align(Alignment.BottomStart)
-                                    .background(accentColor)
-                                    .padding(horizontal = 3.dp, vertical = 1.dp),
-                            )
+                        Box(
+                            modifier = Modifier
+                                .aspectRatio(1f)
+                                .combinedClickable(
+                                    onClick = { sendSticker(sticker) },
+                                    onLongClick = {
+                                        interactionController.performFeedback(InteractionKind.KeyPress)
+                                        scope.launch { stickerStore.toggleFavorite(sticker.id) }
+                                    },
+                                ),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            if (imageModel != null) {
+                                AsyncImage(
+                                    model = imageModel,
+                                    contentDescription = sticker.label,
+                                    contentScale = ContentScale.Fit,
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .padding(4.dp),
+                                )
+                            }
+                            if (sticker.isAnimated) {
+                                Text(
+                                    text = stringRes(R.string.sticker_studio__animated_badge),
+                                    color = onAccent,
+                                    fontSize = 8.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    modifier = Modifier
+                                        .align(Alignment.BottomStart)
+                                        .background(accent, RectangleShape)
+                                        .padding(horizontal = 3.dp, vertical = 1.dp),
+                                )
+                            }
+                            if (isFav) {
+                                Icon(
+                                    imageVector = Icons.Default.Star,
+                                    contentDescription = null,
+                                    tint = accent,
+                                    modifier = Modifier
+                                        .align(Alignment.TopEnd)
+                                        .padding(2.dp)
+                                        .size(12.dp),
+                                )
+                            }
                         }
-                        if (isFav) {
-                            Icon(
-                                imageVector = Icons.Default.Star,
-                                contentDescription = null,
-                                tint = accentColor,
-                                modifier = Modifier
-                                    .align(Alignment.TopEnd)
-                                    .padding(3.dp)
-                                    .size(13.dp),
-                            )
-                        }
-                    }
-                } else {
-                    val bgColor = Color(sticker.bgHex.toInt())
-                    val itemAccent = Color(sticker.accentHex.toInt())
-                    Box(
-                        modifier = Modifier
-                            .clip(RectangleShape)
-                            .background(bgColor)
-                            .border(1.5.dp, if (isFav) accentColor else itemAccent, RectangleShape)
-                            .combinedClickable(
-                                onClick = { sendSticker(sticker) },
-                                onLongClick = {
-                                    interactionController.performFeedback(InteractionKind.KeyPress)
-                                    scope.launch { stickerStore.toggleFavorite(sticker.id) }
-                                },
-                            )
-                            .padding(vertical = 8.dp, horizontal = 4.dp),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        if (isFav) {
-                            Icon(
-                                imageVector = Icons.Default.Star,
-                                contentDescription = null,
-                                tint = accentColor,
-                                modifier = Modifier
-                                    .align(Alignment.TopEnd)
-                                    .size(12.dp),
-                            )
-                        }
-                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            Text(
-                                text = sticker.glyph,
-                                fontSize = 26.sp,
-                            )
-                            Spacer(modifier = Modifier.height(3.dp))
-                            Box(
-                                modifier = Modifier
-                                    .clip(RectangleShape)
-                                    .background(itemAccent)
-                                    .padding(horizontal = 5.dp, vertical = 1.dp),
+                    } else {
+                        Box(
+                            modifier = Modifier
+                                .aspectRatio(1f)
+                                .clip(RectangleShape)
+                                .background(surfaceColor)
+                                .combinedClickable(
+                                    onClick = { sendSticker(sticker) },
+                                    onLongClick = {
+                                        interactionController.performFeedback(InteractionKind.KeyPress)
+                                        scope.launch { stickerStore.toggleFavorite(sticker.id) }
+                                    },
+                                )
+                                .padding(horizontal = 4.dp, vertical = 6.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            if (isFav) {
+                                Icon(
+                                    imageVector = Icons.Default.Star,
+                                    contentDescription = null,
+                                    tint = accent,
+                                    modifier = Modifier
+                                        .align(Alignment.TopEnd)
+                                        .size(12.dp),
+                                )
+                            }
+                            Column(
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.Center,
                             ) {
                                 Text(
-                                    text = sticker.badgeText,
-                                    color = Color.White,
-                                    fontSize = 9.sp,
-                                    fontWeight = FontWeight.Bold,
+                                    text = sticker.glyph,
+                                    fontSize = 26.sp,
+                                )
+                                Spacer(modifier = Modifier.height(3.dp))
+                                Text(
+                                    text = sticker.badgeText.uppercase(),
+                                    color = if (isFav) accent else mutedText,
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    textAlign = TextAlign.Center,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                 )
@@ -392,11 +486,18 @@ fun StickersInputLayout(
             }
         }
 
-        SnyggRow(
-            elementName = FlorisImeUi.MediaBottomRow.elementName,
+        Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(FlorisImeSizing.keyboardRowBaseHeight * 0.8f),
+                .height(1.dp)
+                .background(dividerColor, RectangleShape),
+        )
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(FlorisImeSizing.keyboardRowBaseHeight * 0.8f)
+                .background(canvasColor),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
             ImeKeyButton(
                 elementName = FlorisImeUi.MediaBottomRowButton.elementName,
@@ -404,15 +505,17 @@ fun StickersInputLayout(
                 modifier = Modifier.fillMaxHeight(),
             )
             Spacer(modifier = Modifier.weight(1f))
-            SnyggButton(
+            Box(
                 modifier = Modifier
-                    .minimumInteractiveComponentSize()
-                    .align(Alignment.CenterVertically),
-                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
-                onClick = { isStickerSearch = true },
+                    .size(44.dp)
+                    .clickable { isStickerSearch = true },
+                contentAlignment = Alignment.Center,
             ) {
-                SnyggIcon(
+                Icon(
                     imageVector = Icons.Default.Search,
+                    contentDescription = "Buscar stickers",
+                    tint = primaryText,
+                    modifier = Modifier.size(20.dp),
                 )
             }
             ImeKeyButton(
@@ -421,5 +524,34 @@ fun StickersInputLayout(
                 modifier = Modifier.fillMaxHeight(),
             )
         }
+    }
+}
+
+@Composable
+private fun StickerPivotTab(
+    isSelected: Boolean,
+    accent: Color,
+    onClick: () -> Unit,
+    content: @Composable () -> Unit,
+) {
+    Column(
+        modifier = Modifier
+            .width(IntrinsicSize.Max)
+            .fillMaxHeight()
+            .clickable(onClick = onClick)
+            .padding(horizontal = 12.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Spacer(modifier = Modifier.weight(1f))
+        Box(contentAlignment = Alignment.Center) {
+            content()
+        }
+        Spacer(modifier = Modifier.weight(1f))
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(2.dp)
+                .background(if (isSelected) accent else Color.Transparent, RectangleShape),
+        )
     }
 }

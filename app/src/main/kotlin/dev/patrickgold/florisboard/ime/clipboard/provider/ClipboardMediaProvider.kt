@@ -36,6 +36,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import org.florisboard.lib.kotlin.tryOrNull
 import androidx.core.net.toUri
+import java.io.FileNotFoundException
 
 /**
  * Allows apps to access images and videos on the clipboard.
@@ -72,7 +73,8 @@ class ClipboardMediaProvider : ContentProvider() {
     }
 
     fun init() {
-        clipboardFilesDao = ClipboardFilesDatabase.new(context!!).clipboardFilesDao()
+        val ctx = context ?: return
+        clipboardFilesDao = ClipboardFilesDatabase.new(ctx).clipboardFilesDao()
 
         for (clipboardFileInfo in clipboardFilesDao?.getAll() ?: emptyList()) {
             cachedFileInfos[clipboardFileInfo.id] = clipboardFileInfo
@@ -108,7 +110,8 @@ class ClipboardMediaProvider : ContentProvider() {
     override fun getType(uri: Uri): String? {
         return when (Matcher.match(uri)) {
             IMAGE_CLIP_ITEM, VIDEO_CLIP_ITEM -> {
-                cachedFileInfos.getOrDefault(ContentUris.parseId(uri), null)?.mimeTypes?.getOrNull(0)
+                val id = tryOrNull { ContentUris.parseId(uri) } ?: return null
+                cachedFileInfos.getOrDefault(id, null)?.mimeTypes?.getOrNull(0)
             }
             IMAGE_CLIPS_TABLE -> "${ContentResolver.CURSOR_DIR_BASE_TYPE}/vnd.florisboard.image_clip_table"
             VIDEO_CLIPS_TABLE -> "${ContentResolver.CURSOR_DIR_BASE_TYPE}/vnd.florisboard.video_clip_table"
@@ -119,15 +122,21 @@ class ClipboardMediaProvider : ContentProvider() {
     override fun getStreamTypes(uri: Uri, mimeTypeFilter: String): Array<String>? {
         return when (Matcher.match(uri)) {
             IMAGE_CLIP_ITEM, VIDEO_CLIP_ITEM -> {
-                cachedFileInfos.getOrDefault(ContentUris.parseId(uri), null)?.mimeTypes?.toTypedArray()
+                val id = tryOrNull { ContentUris.parseId(uri) } ?: return null
+                cachedFileInfos.getOrDefault(id, null)?.mimeTypes?.toTypedArray()
             }
             else -> null
         }
     }
 
     override fun openFile(uri: Uri, mode: String): ParcelFileDescriptor {
-        val id = ContentUris.parseId(uri)
-        val file = ClipboardFileStorage.getFileForId(context!!, id)
+        val ctx = context ?: throw FileNotFoundException("Provider context unavailable")
+        val id = runCatching { ContentUris.parseId(uri) }.getOrNull()
+            ?: throw FileNotFoundException("Invalid clipboard media URI: $uri")
+        val file = ClipboardFileStorage.getFileForId(ctx, id)
+        if (!file.exists()) {
+            throw FileNotFoundException("Clipboard media file not found for id: $id")
+        }
 
         // Nothing has permission to write anyway.
         return ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)
@@ -137,24 +146,29 @@ class ClipboardMediaProvider : ContentProvider() {
         when (val m = Matcher.match(uri)) {
             IMAGE_CLIPS_TABLE, VIDEO_CLIPS_TABLE -> {
                 return try {
-                    values as ContentValues
-                    val mediaUri = Uri.parse(values.getAsString(Columns.MediaUri))
+                    val ctx = context ?: error("Provider context unavailable")
+                    val contentValues = values ?: error("Missing ContentValues")
+                    val mediaUriString = contentValues.getAsString(Columns.MediaUri)
+                        ?: error("Missing media URI")
+                    val mediaUri = mediaUriString.toUri()
                     // Get the orientation of the image
-                    val exifInterface = ExifInterface(context!!.contentResolver.openInputStream(mediaUri)!!)
                     var rotation = 0
-                    val orientation = exifInterface.getAttributeInt(
-                        ExifInterface.TAG_ORIENTATION,
-                        ExifInterface.ORIENTATION_NORMAL
-                    )
-                    when (orientation) {
-                        ExifInterface.ORIENTATION_ROTATE_90 -> rotation = 90
-                        ExifInterface.ORIENTATION_ROTATE_180 -> rotation = 180
-                        ExifInterface.ORIENTATION_ROTATE_270 -> rotation = 270
+                    ctx.contentResolver.openInputStream(mediaUri)?.use { stream ->
+                        val exifInterface = ExifInterface(stream)
+                        val orientation = exifInterface.getAttributeInt(
+                            ExifInterface.TAG_ORIENTATION,
+                            ExifInterface.ORIENTATION_NORMAL
+                        )
+                        when (orientation) {
+                            ExifInterface.ORIENTATION_ROTATE_90 -> rotation = 90
+                            ExifInterface.ORIENTATION_ROTATE_180 -> rotation = 180
+                            ExifInterface.ORIENTATION_ROTATE_270 -> rotation = 270
+                        }
                     }
-                    val id = ClipboardFileStorage.cloneUri(context!!, mediaUri)
-                    val size = ClipboardFileStorage.getFileForId(context!!, id).length()
-                    val mimeTypes = values.getAsString(Columns.MimeTypes).split(",")
-                    val displayName = values.getAsString(OpenableColumns.DISPLAY_NAME)
+                    val id = ClipboardFileStorage.cloneUri(ctx, mediaUri)
+                    val size = ClipboardFileStorage.getFileForId(ctx, id).length()
+                    val mimeTypes = contentValues.getAsString(Columns.MimeTypes)?.split(",").orEmpty()
+                    val displayName = contentValues.getAsString(OpenableColumns.DISPLAY_NAME) ?: "Media"
                     val fileInfo = ClipboardFileInfo(id, displayName, size, rotation, mimeTypes)
                     cachedFileInfos[id] = fileInfo
                     ioScope.launch {
@@ -177,10 +191,11 @@ class ClipboardMediaProvider : ContentProvider() {
     override fun delete(uri: Uri, selection: String?, selectionArgs: Array<out String>?): Int {
         when (Matcher.match(uri)) {
             IMAGE_CLIP_ITEM, VIDEO_CLIP_ITEM -> {
-                val id = ContentUris.parseId(uri)
-                ClipboardFileStorage.deleteById(context!!, id)
+                val ctx = context ?: return 0
+                val id = tryOrNull { ContentUris.parseId(uri) } ?: return 0
+                ClipboardFileStorage.deleteById(ctx, id)
                 cachedFileInfos.remove(id)
-                context?.revokeUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                ctx.revokeUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
                 ioScope.launch {
                     clipboardFilesDao?.delete(id)
                 }

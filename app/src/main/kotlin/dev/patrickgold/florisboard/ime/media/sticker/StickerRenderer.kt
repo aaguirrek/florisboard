@@ -68,6 +68,27 @@ object StickerRenderer {
         return outFile
     }
 
+    fun ensureAssetStickerFile(context: Context, item: StickerItem): File? {
+        val assetPath = item.assetPath?.trim().orEmpty()
+        if (assetPath.isEmpty() || !assetPath.startsWith("stickers/") || assetPath.contains("..") || assetPath.contains('\\')) {
+            return null
+        }
+        val dir = File(context.cacheDir, "media_share").apply { mkdirs() }
+        val safeId = item.id.replace(Regex("[^A-Za-z0-9_-]"), "_").take(64).ifEmpty { "asset" }
+        val ext = StickerFormatUtils.extensionForMime(item.mimeType)
+        val outFile = File(dir, "asset_$safeId.$ext")
+        if (outFile.exists() && outFile.length() > 0L) {
+            return outFile
+        }
+        return runCatching {
+            val bytes = context.assets.open(assetPath).use { it.readBytes() }
+            if (bytes.isEmpty()) return@runCatching null
+            if (!StickerFormatUtils.writeBytesAtomically(outFile, bytes)) return@runCatching null
+            StickerFormatUtils.trimCacheDirectory(dir)
+            outFile
+        }.getOrNull()
+    }
+
     fun ensurePngTwinForFile(context: Context, sourceFile: File, cacheKey: String): File? {
         if (!sourceFile.exists() || sourceFile.length() <= 0L) return null
         val dir = File(context.cacheDir, "media_share").apply { mkdirs() }

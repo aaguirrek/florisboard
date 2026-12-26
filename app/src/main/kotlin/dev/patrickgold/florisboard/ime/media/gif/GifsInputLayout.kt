@@ -22,6 +22,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -30,6 +32,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -37,8 +40,8 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
-import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -60,7 +63,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
-import dev.patrickgold.florisboard.R
 import dev.patrickgold.florisboard.ime.keyboard.FlorisImeSizing
 import dev.patrickgold.florisboard.ime.keyboard3.ImeActions
 import dev.patrickgold.florisboard.ime.keyboard3.LocalImeController
@@ -72,19 +74,19 @@ import dev.patrickgold.florisboard.ime.theme.LocalThemeController
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import org.florisboard.lib.compose.stringRes
-import org.florisboard.lib.snygg.SnyggSelector
-import org.florisboard.lib.snygg.ui.SnyggBox
-import org.florisboard.lib.snygg.ui.SnyggButton
-import org.florisboard.lib.snygg.ui.SnyggColumn
-import org.florisboard.lib.snygg.ui.SnyggIcon
-import org.florisboard.lib.snygg.ui.SnyggRow
-import org.florisboard.lib.snygg.ui.SnyggText
 
-private val GifQuickMoods = listOf("Trending", "Risa", "Amor", "Aplausos", "Fuego", "Café", "OK")
+private val GifQuickMoods = listOf(
+    "Tendencias" to "Trending",
+    "Risa" to "Risa",
+    "Amor" to "Amor",
+    "Aplausos" to "Aplausos",
+    "Fuego" to "Fuego",
+    "Café" to "Café",
+    "OK" to "OK",
+)
 
 /**
- * Standalone GIFs panel (`ImeUiMode.GIFS`), completely independent from Emojis and Stickers.
+ * Standalone GIFs panel (`ImeUiMode.GIFS`) styled in authentic Windows Phone 8.1 Metro.
  */
 @Composable
 fun GifsInputLayout(
@@ -97,15 +99,31 @@ fun GifsInputLayout(
     val imeState by imeController.activeState.collectAsState()
     val isIncognito = imeState.flags.isIncognitoMode
 
+    val effectiveAccentColor by LocalThemeController.current.effectiveAccentColor.collectAsState()
+    val effectiveThemeName by LocalThemeController.current.effectiveThemeName.collectAsState()
+    val isLightTheme = remember(effectiveThemeName) {
+        val id = effectiveThemeName.componentId
+        id.contains("light", ignoreCase = true) || id.contains("day", ignoreCase = true)
+    }
+    val accent = effectiveAccentColor.takeOrElse { Color(0xFF0050EF) }
+    val canvasColor = if (isLightTheme) Color.White else Color.Black
+    val surfaceColor = if (isLightTheme) Color(0xFFF0F0F0) else Color(0xFF1A1A1A)
+    val primaryText = if (isLightTheme) Color.Black else Color.White
+    val mutedText = if (isLightTheme) Color(0xFF666666) else Color(0xFF9A9A9A)
+    val dividerColor = if (isLightTheme) Color(0xFFE0E0E0) else Color(0xFF262626)
+
     var isGifSearch by remember { mutableStateOf(false) }
-    var selectedMood by remember { mutableStateOf("Trending") }
+    var selectedMoodLabel by remember { mutableStateOf(GifQuickMoods.first().first) }
+    val selectedMoodQuery = remember(selectedMoodLabel) {
+        GifQuickMoods.firstOrNull { it.first == selectedMoodLabel }?.second ?: "Trending"
+    }
     var items by remember { mutableStateOf<List<GifItem>>(emptyList()) }
     var isOnline by remember { mutableStateOf(false) }
     var isLoading by remember { mutableStateOf(true) }
 
-    LaunchedEffect(selectedMood, isIncognito) {
+    LaunchedEffect(selectedMoodQuery, isIncognito) {
         isLoading = true
-        val (results, online) = GifSearchClient.search(selectedMood, isIncognito)
+        val (results, online) = GifSearchClient.search(selectedMoodQuery, isIncognito)
         items = results
         isOnline = online
         isLoading = false
@@ -141,102 +159,165 @@ fun GifsInputLayout(
         return
     }
 
-    val effectiveAccentColor by LocalThemeController.current.effectiveAccentColor.collectAsState()
-    val gifBorderColor = effectiveAccentColor.takeOrElse { Color(0xFF0050EF) }
-
-    SnyggColumn(
-        elementName = FlorisImeUi.Media.elementName,
+    Column(
         modifier = modifier
             .fillMaxWidth()
-            .height(FlorisImeSizing.imeUiHeight()),
+            .height(FlorisImeSizing.imeUiHeight())
+            .background(canvasColor),
     ) {
+        // WP 8.1 Pivot mood bar + subtle right-pinned source label
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .horizontalScroll(rememberScrollState())
-                .padding(horizontal = 6.dp, vertical = 4.dp),
+                .height(42.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            if (isIncognito) {
-                SnyggText(text = "Offline")
-                Spacer(modifier = Modifier.width(2.dp))
-            } else if (isOnline) {
-                SnyggText(text = "GIPHY")
-                Spacer(modifier = Modifier.width(2.dp))
+            Row(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxHeight()
+                    .horizontalScroll(rememberScrollState()),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                GifQuickMoods.forEach { (label, _) ->
+                    val isSelected = label == selectedMoodLabel
+                    Column(
+                        modifier = Modifier
+                            .width(IntrinsicSize.Max)
+                            .fillMaxHeight()
+                            .clickable { selectedMoodLabel = label }
+                            .padding(horizontal = 12.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        Spacer(modifier = Modifier.weight(1f))
+                        Text(
+                            text = label,
+                            color = if (isSelected) primaryText else mutedText,
+                            fontSize = 14.sp,
+                            fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
+                            maxLines = 1,
+                        )
+                        Spacer(modifier = Modifier.weight(1f))
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(2.dp)
+                                .background(if (isSelected) accent else Color.Transparent, RectangleShape),
+                        )
+                    }
+                }
             }
-            GifQuickMoods.forEach { mood ->
-                val isSelected = mood == selectedMood
-                SnyggBox(
-                    elementName = FlorisImeUi.Key.elementName,
-                    selector = if (isSelected) SnyggSelector.PRESSED else SnyggSelector.NONE,
-                    clickAndSemanticsModifier = Modifier
-                        .clickable { selectedMood = mood }
-                        .padding(horizontal = 10.dp, vertical = 6.dp),
+            val sourceLabel = when {
+                isIncognito -> "Offline"
+                isOnline -> "GIPHY"
+                else -> null
+            }
+            if (sourceLabel != null) {
+                Box(
+                    modifier = Modifier
+                        .width(1.dp)
+                        .height(18.dp)
+                        .background(dividerColor, RectangleShape),
+                )
+                Text(
+                    text = sourceLabel,
+                    color = mutedText,
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    modifier = Modifier.padding(horizontal = 8.dp),
+                )
+            }
+        }
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(1.dp)
+                .background(dividerColor, RectangleShape),
+        )
+
+        when {
+            isLoading && items.isEmpty() -> {
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth(),
+                    contentAlignment = Alignment.Center,
                 ) {
-                    SnyggText(
-                        elementName = FlorisImeUi.Key.elementName,
-                        selector = if (isSelected) SnyggSelector.PRESSED else SnyggSelector.NONE,
-                        text = mood,
+                    Text(
+                        text = "Cargando GIFs...",
+                        color = mutedText,
+                        fontSize = 13.sp,
                     )
                 }
             }
-        }
-
-        if (isLoading && items.isEmpty()) {
-            Box(
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxWidth(),
-                contentAlignment = Alignment.Center,
-            ) {
-                SnyggText(text = stringRes(R.string.gif_search__loading))
+            items.isEmpty() -> {
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth(),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = "No se encontraron GIFs",
+                        color = mutedText,
+                        fontSize = 13.sp,
+                    )
+                }
             }
-        } else {
-            LazyVerticalGrid(
-                columns = GridCells.Fixed(2),
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxWidth()
-                    .padding(horizontal = 6.dp, vertical = 4.dp),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                items(items, key = { it.id }) { gif ->
-                    Box(
-                        modifier = Modifier
-                            .height(74.dp)
-                            .clip(RectangleShape)
-                            .background(Color(0xFF141822))
-                            .border(1.dp, gifBorderColor, RectangleShape)
-                            .clickable { sendGif(gif) },
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        if (!isIncognito && gif.previewUrl.isNotEmpty()) {
-                            AsyncImage(
-                                model = gif.previewUrl,
-                                contentDescription = gif.title,
-                                contentScale = ContentScale.Crop,
-                                modifier = Modifier.fillMaxSize(),
-                            )
-                        } else {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                modifier = Modifier.padding(horizontal = 10.dp),
-                            ) {
-                                Text(
-                                    text = gif.fallbackEmoji,
-                                    fontSize = 24.sp,
+            else -> {
+                LazyVerticalGrid(
+                    columns = GridCells.Fixed(2),
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth(),
+                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    items(items, key = { it.id }) { gif ->
+                        val showRemoteImage = !isIncognito && gif.previewUrl.isNotEmpty()
+                        Box(
+                            modifier = Modifier
+                                .height(96.dp)
+                                .clip(RectangleShape)
+                                .background(surfaceColor)
+                                .then(
+                                    if (!showRemoteImage) {
+                                        Modifier.border(1.dp, dividerColor, RectangleShape)
+                                    } else {
+                                        Modifier
+                                    }
                                 )
-                                Text(
-                                    text = gif.title,
-                                    color = Color.White,
-                                    fontSize = 13.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
+                                .clickable { sendGif(gif) },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            if (showRemoteImage) {
+                                AsyncImage(
+                                    model = gif.previewUrl,
+                                    contentDescription = gif.title,
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier.fillMaxSize(),
                                 )
+                            } else {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    modifier = Modifier.padding(horizontal = 10.dp),
+                                ) {
+                                    Text(
+                                        text = gif.fallbackEmoji,
+                                        fontSize = 24.sp,
+                                    )
+                                    Text(
+                                        text = gif.title,
+                                        color = primaryText,
+                                        fontSize = 13.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
                             }
                         }
                     }
@@ -244,11 +325,18 @@ fun GifsInputLayout(
             }
         }
 
-        SnyggRow(
-            elementName = FlorisImeUi.MediaBottomRow.elementName,
+        Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(FlorisImeSizing.keyboardRowBaseHeight * 0.8f),
+                .height(1.dp)
+                .background(dividerColor, RectangleShape),
+        )
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(FlorisImeSizing.keyboardRowBaseHeight * 0.8f)
+                .background(canvasColor),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
             ImeKeyButton(
                 elementName = FlorisImeUi.MediaBottomRowButton.elementName,
@@ -256,15 +344,17 @@ fun GifsInputLayout(
                 modifier = Modifier.fillMaxHeight(),
             )
             Spacer(modifier = Modifier.weight(1f))
-            SnyggButton(
+            Box(
                 modifier = Modifier
-                    .minimumInteractiveComponentSize()
-                    .align(Alignment.CenterVertically),
-                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
-                onClick = { isGifSearch = true },
+                    .size(44.dp)
+                    .clickable { isGifSearch = true },
+                contentAlignment = Alignment.Center,
             ) {
-                SnyggIcon(
+                Icon(
                     imageVector = Icons.Default.Search,
+                    contentDescription = "Buscar GIFs",
+                    tint = primaryText,
+                    modifier = Modifier.size(20.dp),
                 )
             }
             ImeKeyButton(

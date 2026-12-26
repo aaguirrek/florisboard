@@ -32,8 +32,8 @@ import androidx.compose.ui.util.fastRoundToInt
 fun Modifier.layoutNormalized(bounds: Rect) =
     this.layout { measurable, constraints ->
         val effConstraints = Constraints.fixed(
-            width = (constraints.maxWidth * bounds.width).fastRoundToInt(),
-            height = (constraints.maxHeight * bounds.height).fastRoundToInt(),
+            width = (constraints.maxWidth * bounds.width).fastRoundToInt().coerceAtLeast(0),
+            height = (constraints.maxHeight * bounds.height).fastRoundToInt().coerceAtLeast(0),
         )
         val placeable = measurable.measure(effConstraints)
         val offset = IntOffset(

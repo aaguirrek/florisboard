@@ -19,13 +19,18 @@ package dev.patrickgold.florisboard.app.settings.media
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalContext
 import dev.patrickgold.florisboard.R
 import dev.patrickgold.florisboard.app.FlorisPreferenceStore
+import dev.patrickgold.florisboard.app.LocalNavController
+import dev.patrickgold.florisboard.app.Routes
 import dev.patrickgold.florisboard.app.components.ScrollableScreenColumn
 import dev.patrickgold.florisboard.app.components.SegmentedListColumn
 import dev.patrickgold.florisboard.app.enumDisplayEntriesOf
@@ -34,6 +39,7 @@ import dev.patrickgold.florisboard.ime.media.emoji.EmojiHistoryHelper
 import dev.patrickgold.florisboard.ime.media.emoji.EmojiSkinTone
 import dev.patrickgold.florisboard.ime.media.emoji.EmojiSuggestionType
 import dev.patrickgold.florisboard.app.components.FlorisScreenNg
+import dev.patrickgold.florisboard.stickerPackStore
 import dev.patrickgold.jetpref.datastore.ui.DialogSliderPreference
 import dev.patrickgold.jetpref.datastore.ui.ExperimentalJetPrefDatastoreUi
 import dev.patrickgold.jetpref.datastore.ui.ListPreference
@@ -48,9 +54,20 @@ import org.florisboard.lib.compose.stringRes
 @Composable
 fun MediaScreen() {
     val prefs by FlorisPreferenceStore
+    val context = LocalContext.current
+    val navController = LocalNavController.current
+    val stickerStore = remember(context) { context.stickerPackStore().value }
+    val stickerLibrary by stickerStore.libraryState.collectAsState()
 
     var shouldDelete by remember { mutableStateOf<ShouldDelete?>(null) }
     val scope = rememberCoroutineScope()
+
+    LaunchedEffect(Unit) {
+        stickerStore.ensureLoaded()
+    }
+
+    val customPackCount = stickerLibrary.customPacks.size
+    val customStickerCount = stickerLibrary.customPacks.sumOf { it.stickers.size }
 
     FlorisScreenNg(
         title = stringRes(R.string.settings__media__title),
@@ -58,10 +75,22 @@ fun MediaScreen() {
     ) { contentPadding ->
         ScrollableScreenColumn(contentPadding) {
             SegmentedListColumn {
-                val count = 1
+                val count = 2
+                Preference(
+                    shapes = ListItemDefaults.segmentedShapes(0, count),
+                    title = stringRes(R.string.sticker_studio__settings_entry_title),
+                    summary = stringRes(
+                        R.string.sticker_studio__settings_entry_summary,
+                        "packs" to customPackCount,
+                        "stickers" to customStickerCount,
+                    ),
+                    onClick = {
+                        navController.navigate(Routes.Settings.StickerStudio)
+                    },
+                )
                 ListPreference(
                     prefs.emoji.preferredSkinTone,
-                    shapes = ListItemDefaults.segmentedShapes(0, count),
+                    shapes = ListItemDefaults.segmentedShapes(1, count),
                     title = stringRes(R.string.prefs__media__emoji_preferred_skin_tone),
                     entries = enumDisplayEntriesOf(EmojiSkinTone::class),
                 )

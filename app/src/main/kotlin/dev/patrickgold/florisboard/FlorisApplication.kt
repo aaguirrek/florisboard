@@ -37,6 +37,7 @@ import dev.patrickgold.florisboard.ime.extension.ExtensionController
 import dev.patrickgold.florisboard.ime.io.AndroidStorageController
 import dev.patrickgold.florisboard.ime.keyboard3.ImeController
 import dev.patrickgold.florisboard.ime.media.emoji.FlorisEmojiCompat
+import dev.patrickgold.florisboard.ime.media.sticker.StickerPackStore
 import dev.patrickgold.florisboard.ime.nlp.NlpManager
 import dev.patrickgold.florisboard.ime.text.gestures.GlideTypingManager
 import dev.patrickgold.florisboard.ime.theme.SystemThemeMode
@@ -91,6 +92,7 @@ class FlorisApplication : Application() {
     val glideTypingManager = lazy { GlideTypingManager(this) }
     val nlpManager = lazy { NlpManager(this) }
     val subtypeManager = lazy { SubtypeManager(this) }
+    val stickerPackStore = lazy { StickerPackStore(this) }
 
     override fun onCreate() {
         super.onCreate()
@@ -208,3 +210,5 @@ fun Context.glideTypingManager() = this.inferFlorisApplication().glideTypingMana
 fun Context.nlpManager() = this.inferFlorisApplication().nlpManager
 
 fun Context.subtypeManager() = this.inferFlorisApplication().subtypeManager
+
+fun Context.stickerPackStore() = this.inferFlorisApplication().stickerPackStore

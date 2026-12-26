@@ -17,9 +17,12 @@
 package dev.patrickgold.florisboard.ime.media
 
 import android.annotation.SuppressLint
+import android.content.ClipDescription
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -27,6 +30,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -45,7 +49,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -63,6 +66,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
+import dev.patrickgold.florisboard.FlorisImeService
+import dev.patrickgold.florisboard.R
 import dev.patrickgold.florisboard.ime.keyboard.FlorisImeSizing
 import dev.patrickgold.florisboard.ime.keyboard3.ImeActions
 import dev.patrickgold.florisboard.ime.keyboard3.LocalImeController
@@ -76,13 +81,18 @@ import dev.patrickgold.florisboard.ime.media.emoticon.EmoticonKeyData
 import dev.patrickgold.florisboard.ime.media.emoticon.EmoticonLayoutData
 import dev.patrickgold.florisboard.ime.media.gif.GifItem
 import dev.patrickgold.florisboard.ime.media.gif.GifSearchClient
-import dev.patrickgold.florisboard.ime.media.sticker.StickerCatalog
 import dev.patrickgold.florisboard.ime.media.sticker.StickerItem
+import dev.patrickgold.florisboard.ime.media.sticker.StickerPack
+import dev.patrickgold.florisboard.ime.media.sticker.StickerPackStore
 import dev.patrickgold.florisboard.ime.media.sticker.StickerRenderer
-import dev.patrickgold.florisboard.ime.theme.LocalThemeController
+import dev.patrickgold.florisboard.ime.media.sticker.StickerSearchLayout
 import dev.patrickgold.florisboard.ime.theme.FlorisImeUi
+import dev.patrickgold.florisboard.ime.theme.LocalThemeController
+import dev.patrickgold.florisboard.stickerPackStore
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import org.florisboard.lib.compose.stringRes
 import org.florisboard.lib.snygg.SnyggSelector
 import org.florisboard.lib.snygg.ui.SnyggBox
 import org.florisboard.lib.snygg.ui.SnyggButton
@@ -99,6 +109,9 @@ private enum class MediaTab {
     GIFS,
 }
 
+private const val SECTION_RECENTS = "__recents__"
+private const val SECTION_FAVORITES = "__favorites__"
+
 private val GifQuickMoods = listOf("Trending", "Risa", "Amor", "Aplausos", "Fuego", "Café", "OK")
 
 @SuppressLint("MutableCollectionMutableState")
@@ -112,6 +125,8 @@ fun MediaInputLayout(
     val scope = rememberCoroutineScope()
     val imeState by imeController.activeState.collectAsState()
     val isIncognito = imeState.flags.isIncognitoMode
+    val stickerStore = remember(context) { context.stickerPackStore().value }
+    val stickerLibrary by stickerStore.libraryState.collectAsState()
 
     var emojiLayoutDataMap by remember { mutableStateOf(EmojiData.Fallback) }
     var emoticonData by remember { mutableStateOf<EmoticonLayoutData?>(null) }
@@ -122,151 +137,212 @@ fun MediaInputLayout(
 
     var activeTab by remember { mutableStateOf(MediaTab.EMOJI) }
     var isEmojiSearch by remember { mutableStateOf(false) }
+    var isStickerSearch by remember { mutableStateOf(false) }
 
-    var selectedPackIndex by remember { mutableIntStateOf(0) }
+    var selectedStickerSection by remember { mutableStateOf<String?>(null) }
     var gifMood by remember { mutableStateOf("Trending") }
     var gifResults by remember { mutableStateOf(GifSearchClient.BuiltInReactions) }
     var gifIsOnline by remember { mutableStateOf(false) }
 
     LaunchedEffect(activeTab, gifMood, isIncognito) {
-        if (activeTab == MediaTab.GIFS) {
-            val (results, online) = GifSearchClient.search(gifMood, isIncognito)
-            gifResults = results
-            gifIsOnline = online
+        when (activeTab) {
+            MediaTab.GIFS -> {
+                val (results, online) = GifSearchClient.search(gifMood, isIncognito)
+                gifResults = results
+                gifIsOnline = online
+            }
+            MediaTab.STICKERS -> {
+                stickerStore.ensureLoaded()
+            }
+            else -> Unit
         }
     }
 
-    if (isEmojiSearch) {
-        EmojiSearchLayout(
-            onClose = { isEmojiSearch = false },
-        )
-    } else {
-        SnyggColumn(
-            elementName = FlorisImeUi.Media.elementName,
-            modifier = modifier
-                .fillMaxWidth()
-                .height(FlorisImeSizing.imeUiHeight()),
-        ) {
-            when (activeTab) {
-                MediaTab.EMOJI -> {
-                    EmojiPaletteView(
-                        modifier = Modifier.weight(1f),
-                        fullEmojiMappings = emojiLayoutDataMap,
-                    )
+    val sendSticker: (StickerItem) -> Unit = { sticker ->
+        interactionController.performFeedback(InteractionKind.KeyPress)
+        val acceptedMimes = imeState.editor.info.contentMimeTypes
+        val acceptsWebp = acceptedMimes.any { ClipDescription.compareMimeTypes("image/webp", it) }
+        val acceptsPng = acceptedMimes.any { ClipDescription.compareMimeTypes("image/png", it) }
+        scope.launch {
+            val prepared = withContext(Dispatchers.IO) {
+                val file = if (sticker.isCustomFile) {
+                    stickerStore.resolveStickerFile(sticker)
+                } else {
+                    StickerRenderer.renderToWebpFile(context, sticker)
+                } ?: return@withContext null
+                val mime = sticker.mimeType.ifBlank { "image/webp" }
+                val pngTwin = if (!sticker.isAnimated && mime == "image/webp" && !acceptsWebp && acceptsPng) {
+                    StickerRenderer.ensurePngTwinForFile(context, file, sticker.id)
+                } else {
+                    null
                 }
-                MediaTab.KAOMOJI -> {
-                    val items = remember(emoticonData) {
-                        emoticonData?.arrangement?.flatten().orEmpty()
-                    }
-                    KaomojiGridView(
-                        items = items,
-                        onSelect = { emoticon ->
-                            interactionController.performFeedback(InteractionKind.KeyPress)
-                            imeController.updateStateBlocking {
-                                emitText(emoticon.icon.asK3String())
-                            }
-                        },
-                        modifier = Modifier.weight(1f),
-                    )
-                }
-                MediaTab.STICKERS -> {
-                    StickersTabView(
-                        selectedPackIndex = selectedPackIndex,
-                        onSelectPack = { selectedPackIndex = it },
-                        onSelectSticker = { sticker ->
-                            interactionController.performFeedback(InteractionKind.KeyPress)
-                            scope.launch(Dispatchers.IO) {
-                                val file = StickerRenderer.renderToPngFile(context, sticker)
-                                imeController.updateState {
-                                    emitMediaFile(
-                                        file = file,
-                                        description = sticker.label,
-                                        mimeType = "image/png",
-                                        fallbackText = "${sticker.glyph} ${sticker.badgeText}",
-                                    )
-                                }
-                            }
-                        },
-                        modifier = Modifier.weight(1f),
-                    )
-                }
-                MediaTab.GIFS -> {
-                    GifsTabView(
-                        selectedMood = gifMood,
-                        items = gifResults,
-                        isIncognito = isIncognito,
-                        isOnline = gifIsOnline,
-                        onSelectMood = { gifMood = it },
-                        onSelectGif = { gif ->
-                            interactionController.performFeedback(InteractionKind.KeyPress)
-                            scope.launch(Dispatchers.IO) {
-                                val (file, mimeType) = GifSearchClient.prepareMediaFile(context, gif, isIncognito)
-                                imeController.updateState {
-                                    emitMediaFile(
-                                        file = file,
-                                        description = gif.title,
-                                        mimeType = mimeType,
-                                        fallbackText = "${gif.fallbackEmoji} ${gif.title}",
-                                    )
-                                }
-                            }
-                        },
-                        modifier = Modifier.weight(1f),
-                    )
-                }
+                Triple(file, mime, pngTwin)
             }
-            SnyggRow(
-                elementName = FlorisImeUi.MediaBottomRow.elementName,
-                modifier = Modifier
+            if (prepared != null) {
+                val (file, mime, pngTwin) = prepared
+                withContext(Dispatchers.Main) {
+                    imeController.updateState {
+                        emitMediaFile(
+                            file = file,
+                            description = sticker.label,
+                            mimeTypes = listOf(mime),
+                            fallbackPngFile = pngTwin,
+                            fallbackText = "${sticker.glyph} ${sticker.badgeText}",
+                        )
+                    }
+                }
+                stickerStore.recordRecent(sticker.id, isIncognito)
+            }
+        }
+    }
+
+    when {
+        isEmojiSearch -> {
+            EmojiSearchLayout(
+                onClose = { isEmojiSearch = false },
+            )
+        }
+        isStickerSearch -> {
+            StickerSearchLayout(
+                onSelectSticker = { sticker ->
+                    sendSticker(sticker)
+                    isStickerSearch = false
+                },
+                onClose = { isStickerSearch = false },
+            )
+        }
+        else -> {
+            SnyggColumn(
+                elementName = FlorisImeUi.Media.elementName,
+                modifier = modifier
                     .fillMaxWidth()
-                    .height(FlorisImeSizing.keyboardRowBaseHeight * 0.8f),
+                    .height(FlorisImeSizing.imeUiHeight()),
             ) {
-                ImeKeyButton(
-                    elementName = FlorisImeUi.MediaBottomRowButton.elementName,
-                    output = ImeActions.ShowTextPanel,
-                    modifier = Modifier.fillMaxHeight(),
-                )
-                MediaTabButton(
-                    label = "😀",
-                    selected = activeTab == MediaTab.EMOJI,
-                    onClick = { activeTab = MediaTab.EMOJI },
-                    modifier = Modifier.align(Alignment.CenterVertically),
-                )
-                MediaTabButton(
-                    label = ":-)",
-                    selected = activeTab == MediaTab.KAOMOJI,
-                    onClick = { activeTab = MediaTab.KAOMOJI },
-                    modifier = Modifier.align(Alignment.CenterVertically),
-                )
-                MediaTabButton(
-                    label = "STK",
-                    selected = activeTab == MediaTab.STICKERS,
-                    onClick = { activeTab = MediaTab.STICKERS },
-                    modifier = Modifier.align(Alignment.CenterVertically),
-                )
-                MediaTabButton(
-                    label = "GIF",
-                    selected = activeTab == MediaTab.GIFS,
-                    onClick = { activeTab = MediaTab.GIFS },
-                    modifier = Modifier.align(Alignment.CenterVertically),
-                )
-                Spacer(modifier = Modifier.weight(1f))
-                SnyggButton(
+                when (activeTab) {
+                    MediaTab.EMOJI -> {
+                        EmojiPaletteView(
+                            modifier = Modifier.weight(1f),
+                            fullEmojiMappings = emojiLayoutDataMap,
+                        )
+                    }
+                    MediaTab.KAOMOJI -> {
+                        val items = remember(emoticonData) {
+                            emoticonData?.arrangement?.flatten().orEmpty()
+                        }
+                        KaomojiGridView(
+                            items = items,
+                            onSelect = { emoticon ->
+                                interactionController.performFeedback(InteractionKind.KeyPress)
+                                imeController.updateStateBlocking {
+                                    emitText(emoticon.icon.asK3String())
+                                }
+                            },
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                    MediaTab.STICKERS -> {
+                        StickersTabView(
+                            stickerStore = stickerStore,
+                            libraryState = stickerLibrary,
+                            selectedSection = selectedStickerSection,
+                            onSelectSection = { selectedStickerSection = it },
+                            onOpenStudio = { FlorisImeService.launchStickerStudio() },
+                            onSelectSticker = sendSticker,
+                            onToggleFavorite = { sticker ->
+                                interactionController.performFeedback(InteractionKind.KeyPress)
+                                scope.launch { stickerStore.toggleFavorite(sticker.id) }
+                            },
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                    MediaTab.GIFS -> {
+                        GifsTabView(
+                            selectedMood = gifMood,
+                            items = gifResults,
+                            isIncognito = isIncognito,
+                            isOnline = gifIsOnline,
+                            onSelectMood = { gifMood = it },
+                            onSelectGif = { gif ->
+                                interactionController.performFeedback(InteractionKind.KeyPress)
+                                scope.launch {
+                                    val (file, mimeType) = withContext(Dispatchers.IO) {
+                                        GifSearchClient.prepareMediaFile(context, gif, isIncognito)
+                                    }
+                                    withContext(Dispatchers.Main) {
+                                        imeController.updateState {
+                                            emitMediaFile(
+                                                file = file,
+                                                description = gif.title,
+                                                mimeType = mimeType,
+                                                fallbackText = "${gif.fallbackEmoji} ${gif.title}",
+                                            )
+                                        }
+                                    }
+                                }
+                            },
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                }
+                SnyggRow(
+                    elementName = FlorisImeUi.MediaBottomRow.elementName,
                     modifier = Modifier
-                        .minimumInteractiveComponentSize()
-                        .align(Alignment.CenterVertically),
-                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
-                    onClick = { isEmojiSearch = true },
+                        .fillMaxWidth()
+                        .height(FlorisImeSizing.keyboardRowBaseHeight * 0.8f),
                 ) {
-                    SnyggIcon(
-                        imageVector = Icons.Default.Search,
+                    ImeKeyButton(
+                        elementName = FlorisImeUi.MediaBottomRowButton.elementName,
+                        output = ImeActions.ShowTextPanel,
+                        modifier = Modifier.fillMaxHeight(),
+                    )
+                    MediaTabButton(
+                        label = "😀",
+                        selected = activeTab == MediaTab.EMOJI,
+                        onClick = { activeTab = MediaTab.EMOJI },
+                        modifier = Modifier.align(Alignment.CenterVertically),
+                    )
+                    MediaTabButton(
+                        label = ":-)",
+                        selected = activeTab == MediaTab.KAOMOJI,
+                        onClick = { activeTab = MediaTab.KAOMOJI },
+                        modifier = Modifier.align(Alignment.CenterVertically),
+                    )
+                    MediaTabButton(
+                        label = "STK",
+                        selected = activeTab == MediaTab.STICKERS,
+                        onClick = { activeTab = MediaTab.STICKERS },
+                        modifier = Modifier.align(Alignment.CenterVertically),
+                    )
+                    MediaTabButton(
+                        label = "GIF",
+                        selected = activeTab == MediaTab.GIFS,
+                        onClick = { activeTab = MediaTab.GIFS },
+                        modifier = Modifier.align(Alignment.CenterVertically),
+                    )
+                    Spacer(modifier = Modifier.weight(1f))
+                    SnyggButton(
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .align(Alignment.CenterVertically),
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                        onClick = {
+                            if (activeTab == MediaTab.STICKERS) {
+                                isStickerSearch = true
+                            } else {
+                                isEmojiSearch = true
+                            }
+                        },
+                    ) {
+                        SnyggIcon(
+                            imageVector = Icons.Default.Search,
+                        )
+                    }
+                    ImeKeyButton(
+                        elementName = FlorisImeUi.MediaBottomRowButton.elementName,
+                        output = ImeActions.Backspace,
+                        modifier = Modifier.fillMaxHeight(),
                     )
                 }
-                ImeKeyButton(
-                    elementName = FlorisImeUi.MediaBottomRowButton.elementName,
-                    output = ImeActions.Backspace,
-                    modifier = Modifier.fillMaxHeight(),
-                )
             }
         }
     }
@@ -332,15 +408,41 @@ private fun KaomojiGridView(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun StickersTabView(
-    selectedPackIndex: Int,
-    onSelectPack: (Int) -> Unit,
+    stickerStore: StickerPackStore,
+    libraryState: dev.patrickgold.florisboard.ime.media.sticker.StickerLibraryState,
+    selectedSection: String?,
+    onSelectSection: (String) -> Unit,
+    onOpenStudio: () -> Unit,
     onSelectSticker: (StickerItem) -> Unit,
+    onToggleFavorite: (StickerItem) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val packs = StickerCatalog.BuiltInPacks
-    val activePack = packs.getOrElse(selectedPackIndex) { packs.first() }
+    val allPacks: List<StickerPack> = remember(libraryState) {
+        stickerStore.allPacks(libraryState)
+    }
+    val recents = remember(libraryState) { stickerStore.recentStickers(libraryState) }
+    val favorites = remember(libraryState) { stickerStore.favoriteStickers(libraryState) }
+    val effectiveAccentColor by LocalThemeController.current.effectiveAccentColor.collectAsState()
+    val accentColor = effectiveAccentColor.takeOrElse { Color(0xFF0050EF) }
+
+    val resolvedSection = when {
+        selectedSection == SECTION_RECENTS && recents.isNotEmpty() -> SECTION_RECENTS
+        selectedSection == SECTION_FAVORITES && favorites.isNotEmpty() -> SECTION_FAVORITES
+        selectedSection != null && allPacks.any { it.id == selectedSection } -> selectedSection
+        favorites.isNotEmpty() -> SECTION_FAVORITES
+        else -> allPacks.firstOrNull()?.id ?: ""
+    }
+
+    val visibleStickers = remember(resolvedSection, recents, favorites, allPacks) {
+        when (resolvedSection) {
+            SECTION_RECENTS -> recents
+            SECTION_FAVORITES -> favorites
+            else -> allPacks.firstOrNull { it.id == resolvedSection }?.stickers.orEmpty()
+        }
+    }
 
     Column(modifier = modifier.fillMaxWidth()) {
         Row(
@@ -348,15 +450,64 @@ private fun StickersTabView(
                 .fillMaxWidth()
                 .horizontalScroll(rememberScrollState())
                 .padding(horizontal = 6.dp, vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            packs.forEachIndexed { index, pack ->
-                val isSelected = index == selectedPackIndex
+            // Launch Sticker Studio (+)
+            Box(
+                modifier = Modifier
+                    .clip(RectangleShape)
+                    .background(accentColor)
+                    .clickable(onClick = onOpenStudio)
+                    .padding(horizontal = 11.dp, vertical = 6.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = "+",
+                    color = Color.White,
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.Bold,
+                )
+            }
+            if (recents.isNotEmpty()) {
+                val isSelected = resolvedSection == SECTION_RECENTS
                 SnyggBox(
                     elementName = FlorisImeUi.Key.elementName,
                     selector = if (isSelected) SnyggSelector.PRESSED else SnyggSelector.NONE,
                     clickAndSemanticsModifier = Modifier
-                        .clickable { onSelectPack(index) }
+                        .clickable { onSelectSection(SECTION_RECENTS) }
+                        .padding(horizontal = 10.dp, vertical = 6.dp),
+                ) {
+                    SnyggText(
+                        elementName = FlorisImeUi.Key.elementName,
+                        selector = if (isSelected) SnyggSelector.PRESSED else SnyggSelector.NONE,
+                        text = "🕒",
+                    )
+                }
+            }
+            if (favorites.isNotEmpty()) {
+                val isSelected = resolvedSection == SECTION_FAVORITES
+                SnyggBox(
+                    elementName = FlorisImeUi.Key.elementName,
+                    selector = if (isSelected) SnyggSelector.PRESSED else SnyggSelector.NONE,
+                    clickAndSemanticsModifier = Modifier
+                        .clickable { onSelectSection(SECTION_FAVORITES) }
+                        .padding(horizontal = 10.dp, vertical = 6.dp),
+                ) {
+                    SnyggText(
+                        elementName = FlorisImeUi.Key.elementName,
+                        selector = if (isSelected) SnyggSelector.PRESSED else SnyggSelector.NONE,
+                        text = "★",
+                    )
+                }
+            }
+            allPacks.forEach { pack ->
+                val isSelected = resolvedSection == pack.id
+                SnyggBox(
+                    elementName = FlorisImeUi.Key.elementName,
+                    selector = if (isSelected) SnyggSelector.PRESSED else SnyggSelector.NONE,
+                    clickAndSemanticsModifier = Modifier
+                        .clickable { onSelectSection(pack.id) }
                         .padding(horizontal = 10.dp, vertical = 6.dp),
                 ) {
                     SnyggText(
@@ -377,38 +528,100 @@ private fun StickersTabView(
             horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            items(activePack.stickers, key = { it.id }) { sticker ->
-                val bgColor = Color(sticker.bgHex.toInt())
-                val accentColor = Color(sticker.accentHex.toInt())
-                Box(
-                    modifier = Modifier
-                        .clip(RectangleShape)
-                        .background(bgColor)
-                        .border(1.5.dp, accentColor, RectangleShape)
-                        .clickable { onSelectSticker(sticker) }
-                        .padding(vertical = 8.dp, horizontal = 4.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text(
-                            text = sticker.glyph,
-                            fontSize = 26.sp,
-                        )
-                        Spacer(modifier = Modifier.height(3.dp))
-                        Box(
-                            modifier = Modifier
-                                .clip(RectangleShape)
-                                .background(accentColor)
-                                .padding(horizontal = 5.dp, vertical = 1.dp),
-                        ) {
-                            Text(
-                                text = sticker.badgeText,
-                                color = Color.White,
-                                fontSize = 9.sp,
-                                fontWeight = FontWeight.Bold,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
+            items(visibleStickers, key = { it.id }) { sticker ->
+                val isFav = sticker.id in libraryState.favoriteIds
+                if (sticker.isCustomFile) {
+                    val file = remember(sticker.filePath) { stickerStore.resolveStickerFile(sticker) }
+                    Box(
+                        modifier = Modifier
+                            .aspectRatio(1f)
+                            .clip(RectangleShape)
+                            .background(Color(0xFF141414))
+                            .border(1.dp, if (isFav) accentColor else Color(0xFF333333), RectangleShape)
+                            .combinedClickable(
+                                onClick = { onSelectSticker(sticker) },
+                                onLongClick = { onToggleFavorite(sticker) },
+                            ),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        if (file != null) {
+                            AsyncImage(
+                                model = file,
+                                contentDescription = sticker.label,
+                                contentScale = ContentScale.Fit,
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .padding(4.dp),
                             )
+                        }
+                        if (sticker.isAnimated) {
+                            Text(
+                                text = stringRes(R.string.sticker_studio__animated_badge),
+                                color = Color.White,
+                                fontSize = 8.sp,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier
+                                    .align(Alignment.BottomStart)
+                                    .background(accentColor)
+                                    .padding(horizontal = 3.dp, vertical = 1.dp),
+                            )
+                        }
+                        if (isFav) {
+                            Text(
+                                text = "★",
+                                color = accentColor,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier
+                                    .align(Alignment.TopEnd)
+                                    .padding(3.dp),
+                            )
+                        }
+                    }
+                } else {
+                    val bgColor = Color(sticker.bgHex.toInt())
+                    val itemAccent = Color(sticker.accentHex.toInt())
+                    Box(
+                        modifier = Modifier
+                            .clip(RectangleShape)
+                            .background(bgColor)
+                            .border(1.5.dp, if (isFav) accentColor else itemAccent, RectangleShape)
+                            .combinedClickable(
+                                onClick = { onSelectSticker(sticker) },
+                                onLongClick = { onToggleFavorite(sticker) },
+                            )
+                            .padding(vertical = 8.dp, horizontal = 4.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        if (isFav) {
+                            Text(
+                                text = "★",
+                                color = accentColor,
+                                fontSize = 10.sp,
+                                modifier = Modifier.align(Alignment.TopEnd),
+                            )
+                        }
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Text(
+                                text = sticker.glyph,
+                                fontSize = 26.sp,
+                            )
+                            Spacer(modifier = Modifier.height(3.dp))
+                            Box(
+                                modifier = Modifier
+                                    .clip(RectangleShape)
+                                    .background(itemAccent)
+                                    .padding(horizontal = 5.dp, vertical = 1.dp),
+                            ) {
+                                Text(
+                                    text = sticker.badgeText,
+                                    color = Color.White,
+                                    fontSize = 9.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
                         }
                     }
                 }

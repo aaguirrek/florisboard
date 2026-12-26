@@ -1157,4 +1157,54 @@
         <item quantity="other">{v} candidates</item>
     </plurals>
 
+    <!-- Sticker Studio -->
+    <string name="sticker_studio__title">Sticker Studio</string>
+    <string name="sticker_studio__share_label">Create Sticker (FlorisBoard)</string>
+    <string name="sticker_studio__settings_entry_title">Stickers and Studio</string>
+    <string name="sticker_studio__settings_entry_summary">{packs} custom packs · {stickers} stickers</string>
+    <string name="sticker_studio__add_images">Add images</string>
+    <string name="sticker_studio__import_direct">Import WebP/GIF</string>
+    <string name="sticker_studio__import_zip">Import pack (.zip)</string>
+    <string name="sticker_studio__new_pack">New pack</string>
+    <string name="sticker_studio__pack_name_hint">Pack name</string>
+    <string name="sticker_studio__create">Create</string>
+    <string name="sticker_studio__rename">Rename</string>
+    <string name="sticker_studio__delete">Delete</string>
+    <string name="sticker_studio__cancel">Cancel</string>
+    <string name="sticker_studio__save">Save</string>
+    <string name="sticker_studio__save_sticker">Save sticker</string>
+    <string name="sticker_studio__save_and_next">Save and next</string>
+    <string name="sticker_studio__skip">Skip</string>
+    <string name="sticker_studio__empty_library">No custom packs yet. Pick images from your gallery, share from any app, or import a .zip/.wastickers pack.</string>
+    <string name="sticker_studio__empty_pack">This pack has no stickers yet.</string>
+    <string name="sticker_studio__mode_smart_ai">Smart cutout</string>
+    <string name="sticker_studio__mode_solid_bg">Remove solid bg</string>
+    <string name="sticker_studio__mode_full_meme">No cutout (Meme)</string>
+    <string name="sticker_studio__tolerance">Tolerance</string>
+    <string name="sticker_studio__white_outline">White border</string>
+    <string name="sticker_studio__tool_pan_zoom">Frame</string>
+    <string name="sticker_studio__tool_erase">Erase</string>
+    <string name="sticker_studio__tool_restore">Restore</string>
+    <string name="sticker_studio__tool_undo">Undo</string>
+    <string name="sticker_studio__brush_size">Brush size</string>
+    <string name="sticker_studio__toggle_bg">Preview bg</string>
+    <string name="sticker_studio__label_hint">Label (optional)</string>
+    <string name="sticker_studio__keywords_hint">Keywords separated by commas</string>
+    <string name="sticker_studio__mlkit_unavailable">Smart cutout is unavailable or downloading on this device. Switched to Remove solid bg.</string>
+    <string name="sticker_studio__processing">Processing…</string>
+    <string name="sticker_studio__saved_toast">Saved to {pack}</string>
+    <string name="sticker_studio__import_done">{count} stickers imported</string>
+    <string name="sticker_studio__import_failed">Could not import the selected file.</string>
+    <string name="sticker_studio__delete_pack_confirm">Delete pack "{pack}" and all its stickers?</string>
+    <string name="sticker_studio__favorite">Favorite</string>
+    <string name="sticker_studio__favorites">Favorites</string>
+    <string name="sticker_studio__recents">Recents</string>
+    <string name="sticker_studio__search_hint">Search stickers…</string>
+    <string name="sticker_studio__no_results">No stickers found</string>
+    <string name="sticker_studio__back">Back</string>
+    <string name="sticker_studio__reset_view">Reset frame</string>
+    <string name="sticker_studio__select_pack">Target pack</string>
+    <string name="sticker_studio__animated_badge">ANIM</string>
+    <string name="sticker_studio__delete_sticker_confirm">Delete this sticker?</string>
+
 </resources>

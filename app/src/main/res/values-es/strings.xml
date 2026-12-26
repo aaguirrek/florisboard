@@ -1038,4 +1038,55 @@
         <item quantity="one">{v} sugerencia</item>
         <item quantity="other">{v} sugerencia</item>
     </plurals>
+
+    <!-- Sticker Studio -->
+    <string name="sticker_studio__title">Estudio de Stickers</string>
+    <string name="sticker_studio__share_label">Crear Sticker (FlorisBoard)</string>
+    <string name="sticker_studio__settings_entry_title">Stickers y Estudio</string>
+    <string name="sticker_studio__settings_entry_summary">{packs} packs propios · {stickers} stickers</string>
+    <string name="sticker_studio__add_images">Añadir imágenes</string>
+    <string name="sticker_studio__import_direct">Importar WebP/GIF</string>
+    <string name="sticker_studio__import_zip">Importar pack (.zip)</string>
+    <string name="sticker_studio__new_pack">Nuevo pack</string>
+    <string name="sticker_studio__pack_name_hint">Nombre del pack</string>
+    <string name="sticker_studio__create">Crear</string>
+    <string name="sticker_studio__rename">Renombrar</string>
+    <string name="sticker_studio__delete">Eliminar</string>
+    <string name="sticker_studio__cancel">Cancelar</string>
+    <string name="sticker_studio__save">Guardar</string>
+    <string name="sticker_studio__save_sticker">Guardar sticker</string>
+    <string name="sticker_studio__save_and_next">Guardar y siguiente</string>
+    <string name="sticker_studio__skip">Omitir</string>
+    <string name="sticker_studio__empty_library">Aún no tienes packs personalizados. Elige imágenes de la galería, comparte desde otra app o importa un pack .zip/.wastickers.</string>
+    <string name="sticker_studio__empty_pack">Este pack aún no tiene stickers.</string>
+    <string name="sticker_studio__mode_smart_ai">Recorte inteligente</string>
+    <string name="sticker_studio__mode_solid_bg">Quitar fondo sólido</string>
+    <string name="sticker_studio__mode_full_meme">Sin recorte (Meme)</string>
+    <string name="sticker_studio__tolerance">Tolerancia</string>
+    <string name="sticker_studio__white_outline">Borde blanco</string>
+    <string name="sticker_studio__tool_pan_zoom">Encuadre</string>
+    <string name="sticker_studio__tool_erase">Borrar</string>
+    <string name="sticker_studio__tool_restore">Restaurar</string>
+    <string name="sticker_studio__tool_undo">Deshacer</string>
+    <string name="sticker_studio__brush_size">Tamaño del pincel</string>
+    <string name="sticker_studio__toggle_bg">Fondo vista previa</string>
+    <string name="sticker_studio__label_hint">Etiqueta (opcional)</string>
+    <string name="sticker_studio__keywords_hint">Palabras clave separadas por coma</string>
+    <string name="sticker_studio__mlkit_unavailable">Recorte inteligente no disponible o descargándose en este dispositivo. Se cambió a Quitar fondo sólido.</string>
+    <string name="sticker_studio__processing">Procesando…</string>
+    <string name="sticker_studio__saved_toast">Guardado en {pack}</string>
+    <string name="sticker_studio__import_done">{count} stickers importados</string>
+    <string name="sticker_studio__import_failed">No se pudo importar el archivo seleccionado.</string>
+    <string name="sticker_studio__delete_pack_confirm">¿Eliminar el pack "{pack}" y todos sus stickers?</string>
+    <string name="sticker_studio__favorite">Favorito</string>
+    <string name="sticker_studio__favorites">Favoritos</string>
+    <string name="sticker_studio__recents">Recientes</string>
+    <string name="sticker_studio__search_hint">Buscar stickers…</string>
+    <string name="sticker_studio__no_results">Sin resultados</string>
+    <string name="sticker_studio__back">Atrás</string>
+    <string name="sticker_studio__reset_view">Centrar</string>
+    <string name="sticker_studio__select_pack">Pack destino</string>
+    <string name="sticker_studio__animated_badge">ANIM</string>
+    <string name="sticker_studio__delete_sticker_confirm">¿Eliminar este sticker?</string>
+
 </resources>

@@ -75,6 +75,9 @@
     <string name="quick_action__ime_ui_mode_clipboard__tooltip">Abrir historial del portapapeles</string>
     <string name="quick_action__ime_ui_mode_media" comment="Please mind the limited available space for the quick action strings">Emoji</string>
     <string name="quick_action__ime_ui_mode_media__tooltip">Abrir el panel de emojis</string>
+    <string name="quick_action__ime_ui_mode_stickers" comment="Please mind the limited available space for the quick action strings">Stickers</string>
+    <string name="quick_action__ime_ui_mode_stickers__tooltip">Abrir el panel de stickers</string>
+    <string name="settings__stickers__title">Stickers</string>
     <string name="quick_action__language_switch" comment="Please mind the limited available space for the quick action strings">Mudar idioma</string>
     <string name="quick_action__language_switch__tooltip">Realizar el cambio del idioma</string>
     <string name="quick_action__settings" comment="Please mind the limited available space for the quick action strings">Ajustes</string>

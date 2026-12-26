@@ -36,13 +36,22 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.SentimentSatisfiedAlt
+import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.outlined.GifBox
+import androidx.compose.material.icons.outlined.StickyNote2
+import androidx.compose.material.icons.outlined.TagFaces
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
@@ -59,6 +68,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.takeOrElse
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -82,6 +92,7 @@ import dev.patrickgold.florisboard.ime.media.emoticon.EmoticonLayoutData
 import dev.patrickgold.florisboard.ime.media.gif.GifItem
 import dev.patrickgold.florisboard.ime.media.gif.GifSearchClient
 import dev.patrickgold.florisboard.ime.media.sticker.StickerItem
+import dev.patrickgold.florisboard.ime.media.sticker.StickerLibraryState
 import dev.patrickgold.florisboard.ime.media.sticker.StickerPack
 import dev.patrickgold.florisboard.ime.media.sticker.StickerPackStore
 import dev.patrickgold.florisboard.ime.media.sticker.StickerRenderer
@@ -102,7 +113,7 @@ import org.florisboard.lib.snygg.ui.SnyggRow
 import org.florisboard.lib.snygg.ui.SnyggText
 import org.k3lp.lib.text.asK3String
 
-private enum class MediaTab {
+enum class MediaTab {
     EMOJI,
     KAOMOJI,
     STICKERS,
@@ -118,6 +129,7 @@ private val GifQuickMoods = listOf("Trending", "Risa", "Amor", "Aplausos", "Fueg
 @Composable
 fun MediaInputLayout(
     modifier: Modifier = Modifier,
+    initialTab: MediaTab = MediaTab.EMOJI,
 ) {
     val context = LocalContext.current
     val imeController = LocalImeController.current
@@ -135,9 +147,15 @@ fun MediaInputLayout(
         emoticonData = EmoticonLayoutData.loadFromAssets(context)
     }
 
-    var activeTab by remember { mutableStateOf(MediaTab.EMOJI) }
+    var activeTab by remember(initialTab) { mutableStateOf(initialTab) }
     var isEmojiSearch by remember { mutableStateOf(false) }
     var isStickerSearch by remember { mutableStateOf(false) }
+
+    LaunchedEffect(initialTab) {
+        activeTab = initialTab
+        isEmojiSearch = false
+        isStickerSearch = false
+    }
 
     var selectedStickerSection by remember { mutableStateOf<String?>(null) }
     var gifMood by remember { mutableStateOf("Trending") }
@@ -295,26 +313,30 @@ fun MediaInputLayout(
                         output = ImeActions.ShowTextPanel,
                         modifier = Modifier.fillMaxHeight(),
                     )
-                    MediaTabButton(
-                        label = "😀",
+                    MediaTabIconButton(
+                        icon = Icons.Default.SentimentSatisfiedAlt,
+                        contentDescription = stringRes(R.string.quick_action__ime_ui_mode_media),
                         selected = activeTab == MediaTab.EMOJI,
                         onClick = { activeTab = MediaTab.EMOJI },
                         modifier = Modifier.align(Alignment.CenterVertically),
                     )
-                    MediaTabButton(
-                        label = ":-)",
+                    MediaTabIconButton(
+                        icon = Icons.Outlined.TagFaces,
+                        contentDescription = "Kaomoji",
                         selected = activeTab == MediaTab.KAOMOJI,
                         onClick = { activeTab = MediaTab.KAOMOJI },
                         modifier = Modifier.align(Alignment.CenterVertically),
                     )
-                    MediaTabButton(
-                        label = "STK",
+                    MediaTabIconButton(
+                        icon = Icons.Outlined.StickyNote2,
+                        contentDescription = stringRes(R.string.quick_action__ime_ui_mode_stickers),
                         selected = activeTab == MediaTab.STICKERS,
                         onClick = { activeTab = MediaTab.STICKERS },
                         modifier = Modifier.align(Alignment.CenterVertically),
                     )
-                    MediaTabButton(
-                        label = "GIF",
+                    MediaTabIconButton(
+                        icon = Icons.Outlined.GifBox,
+                        contentDescription = "GIF",
                         selected = activeTab == MediaTab.GIFS,
                         onClick = { activeTab = MediaTab.GIFS },
                         modifier = Modifier.align(Alignment.CenterVertically),
@@ -349,26 +371,42 @@ fun MediaInputLayout(
 }
 
 @Composable
-private fun MediaTabButton(
-    label: String,
+private fun MediaTabIconButton(
+    icon: ImageVector,
+    contentDescription: String,
     selected: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    SnyggBox(
-        elementName = FlorisImeUi.Key.elementName,
-        selector = if (selected) SnyggSelector.PRESSED else SnyggSelector.NONE,
-        modifier = modifier.padding(horizontal = 2.dp),
-        clickAndSemanticsModifier = Modifier
-            .minimumInteractiveComponentSize()
-            .clickable(onClick = onClick)
-            .padding(horizontal = 8.dp, vertical = 4.dp),
-        contentAlignment = Alignment.Center,
+    val effectiveAccentColor by LocalThemeController.current.effectiveAccentColor.collectAsState()
+    val accentColor = effectiveAccentColor.takeOrElse { Color(0xFF0050EF) }
+    Column(
+        modifier = modifier
+            .padding(horizontal = 2.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        SnyggText(
+        SnyggBox(
             elementName = FlorisImeUi.Key.elementName,
             selector = if (selected) SnyggSelector.PRESSED else SnyggSelector.NONE,
-            text = label,
+            clickAndSemanticsModifier = Modifier
+                .minimumInteractiveComponentSize()
+                .clickable(onClick = onClick)
+                .padding(horizontal = 8.dp, vertical = 4.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            SnyggIcon(
+                elementName = FlorisImeUi.Key.elementName,
+                selector = if (selected) SnyggSelector.PRESSED else SnyggSelector.NONE,
+                imageVector = icon,
+                contentDescription = contentDescription,
+                modifier = Modifier.size(20.dp),
+            )
+        }
+        Box(
+            modifier = Modifier
+                .width(24.dp)
+                .height(2.dp)
+                .background(if (selected) accentColor else Color.Transparent),
         )
     }
 }
@@ -412,7 +450,7 @@ private fun KaomojiGridView(
 @Composable
 private fun StickersTabView(
     stickerStore: StickerPackStore,
-    libraryState: dev.patrickgold.florisboard.ime.media.sticker.StickerLibraryState,
+    libraryState: StickerLibraryState,
     selectedSection: String?,
     onSelectSection: (String) -> Unit,
     onOpenStudio: () -> Unit,
@@ -459,14 +497,14 @@ private fun StickersTabView(
                     .clip(RectangleShape)
                     .background(accentColor)
                     .clickable(onClick = onOpenStudio)
-                    .padding(horizontal = 11.dp, vertical = 6.dp),
+                    .padding(horizontal = 10.dp, vertical = 6.dp),
                 contentAlignment = Alignment.Center,
             ) {
-                Text(
-                    text = "+",
-                    color = Color.White,
-                    fontSize = 15.sp,
-                    fontWeight = FontWeight.Bold,
+                Icon(
+                    imageVector = Icons.Default.Add,
+                    contentDescription = stringRes(R.string.sticker_studio__title),
+                    tint = Color.White,
+                    modifier = Modifier.size(18.dp),
                 )
             }
             if (recents.isNotEmpty()) {
@@ -477,11 +515,14 @@ private fun StickersTabView(
                     clickAndSemanticsModifier = Modifier
                         .clickable { onSelectSection(SECTION_RECENTS) }
                         .padding(horizontal = 10.dp, vertical = 6.dp),
+                    contentAlignment = Alignment.Center,
                 ) {
-                    SnyggText(
+                    SnyggIcon(
                         elementName = FlorisImeUi.Key.elementName,
                         selector = if (isSelected) SnyggSelector.PRESSED else SnyggSelector.NONE,
-                        text = "🕒",
+                        imageVector = Icons.Default.History,
+                        contentDescription = stringRes(R.string.sticker_studio__recents),
+                        modifier = Modifier.size(18.dp),
                     )
                 }
             }
@@ -493,11 +534,14 @@ private fun StickersTabView(
                     clickAndSemanticsModifier = Modifier
                         .clickable { onSelectSection(SECTION_FAVORITES) }
                         .padding(horizontal = 10.dp, vertical = 6.dp),
+                    contentAlignment = Alignment.Center,
                 ) {
-                    SnyggText(
+                    SnyggIcon(
                         elementName = FlorisImeUi.Key.elementName,
                         selector = if (isSelected) SnyggSelector.PRESSED else SnyggSelector.NONE,
-                        text = "★",
+                        imageVector = Icons.Default.Star,
+                        contentDescription = stringRes(R.string.sticker_studio__favorites),
+                        modifier = Modifier.size(18.dp),
                     )
                 }
             }
@@ -513,7 +557,7 @@ private fun StickersTabView(
                     SnyggText(
                         elementName = FlorisImeUi.Key.elementName,
                         selector = if (isSelected) SnyggSelector.PRESSED else SnyggSelector.NONE,
-                        text = "${pack.icon} ${pack.name}",
+                        text = pack.name,
                     )
                 }
             }
@@ -567,14 +611,14 @@ private fun StickersTabView(
                             )
                         }
                         if (isFav) {
-                            Text(
-                                text = "★",
-                                color = accentColor,
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.Bold,
+                            Icon(
+                                imageVector = Icons.Default.Star,
+                                contentDescription = null,
+                                tint = accentColor,
                                 modifier = Modifier
                                     .align(Alignment.TopEnd)
-                                    .padding(3.dp),
+                                    .padding(3.dp)
+                                    .size(13.dp),
                             )
                         }
                     }
@@ -594,11 +638,13 @@ private fun StickersTabView(
                         contentAlignment = Alignment.Center,
                     ) {
                         if (isFav) {
-                            Text(
-                                text = "★",
-                                color = accentColor,
-                                fontSize = 10.sp,
-                                modifier = Modifier.align(Alignment.TopEnd),
+                            Icon(
+                                imageVector = Icons.Default.Star,
+                                contentDescription = null,
+                                tint = accentColor,
+                                modifier = Modifier
+                                    .align(Alignment.TopEnd)
+                                    .size(12.dp),
                             )
                         }
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -650,10 +696,10 @@ private fun GifsTabView(
             horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             if (isIncognito) {
-                SnyggText(text = "🕶️ Offline")
+                SnyggText(text = "Offline")
                 Spacer(modifier = Modifier.width(2.dp))
             } else if (isOnline) {
-                SnyggText(text = "🌐 Live")
+                SnyggText(text = "Live")
                 Spacer(modifier = Modifier.width(2.dp))
             }
             GifQuickMoods.forEach { mood ->

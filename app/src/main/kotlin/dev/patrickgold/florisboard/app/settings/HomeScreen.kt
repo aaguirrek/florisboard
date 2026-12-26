@@ -27,9 +27,13 @@ import androidx.compose.material.icons.outlined.Build
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Keyboard
 import androidx.compose.material.icons.outlined.Palette
+import androidx.compose.material.icons.outlined.StickyNote2
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalContext
 import dev.patrickgold.florisboard.R
 import dev.patrickgold.florisboard.app.LocalNavController
@@ -38,6 +42,7 @@ import dev.patrickgold.florisboard.app.components.ScrollableScreenColumn
 import dev.patrickgold.florisboard.app.components.SegmentedListColumn
 import dev.patrickgold.florisboard.app.components.FlorisScreenNg
 import dev.patrickgold.florisboard.lib.util.InputMethodUtils
+import dev.patrickgold.florisboard.stickerPackStore
 import dev.patrickgold.jetpref.datastore.ui.Preference
 import org.florisboard.lib.compose.FlorisErrorCard
 import org.florisboard.lib.compose.FlorisWarningCard
@@ -49,6 +54,15 @@ fun HomeScreen() {
     val context = LocalContext.current
     val isFlorisBoardEnabled by InputMethodUtils.observeIsFlorisboardEnabled()
     val isFlorisBoardSelected by InputMethodUtils.observeIsFlorisboardSelected()
+    val stickerStore = remember(context) { context.stickerPackStore().value }
+    val stickerLibrary by stickerStore.libraryState.collectAsState()
+
+    LaunchedEffect(Unit) {
+        stickerStore.ensureLoaded()
+    }
+
+    val customPackCount = stickerLibrary.customPacks.size
+    val customStickerCount = stickerLibrary.customPacks.sumOf { it.stickers.size }
 
     FlorisScreenNg(
         title = stringRes(R.string.settings__home__title),
@@ -99,7 +113,7 @@ fun HomeScreen() {
             }
 
             SegmentedListColumn {
-                val count = 4
+                val count = 5
                 Preference(
                     shapes = ListItemDefaults.segmentedShapes(0, count),
                     icon = Icons.Default.Spellcheck,
@@ -120,6 +134,17 @@ fun HomeScreen() {
                 )
                 Preference(
                     shapes = ListItemDefaults.segmentedShapes(3, count),
+                    icon = Icons.Outlined.StickyNote2,
+                    title = stringRes(R.string.settings__stickers__title),
+                    summary = stringRes(
+                        R.string.sticker_studio__settings_entry_summary,
+                        "packs" to customPackCount,
+                        "stickers" to customStickerCount,
+                    ),
+                    onClick = { navController.navigate(Routes.Settings.StickerStudio) },
+                )
+                Preference(
+                    shapes = ListItemDefaults.segmentedShapes(4, count),
                     icon = Icons.Default.SentimentSatisfiedAlt,
                     title = stringRes(R.string.settings__media__title),
                     onClick = { navController.navigate(Routes.Settings.Media) },

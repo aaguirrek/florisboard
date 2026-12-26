@@ -51,6 +51,7 @@ object ImeActions {
 
     val ShowTextPanel = flAction("show_text_panel")
     val ShowMediaPanel = flAction("show_media_panel")
+    val ShowStickersPanel = flAction("show_stickers_panel")
     val ShowClipboardPanel = flAction("show_clipboard_panel")
     val ShowTextEditPanel = flAction("show_text_edit_panel")
     val ShowWritingAssistPanel = flAction("show_writing_assist_panel")
@@ -95,6 +96,7 @@ object ImeActions {
         SwitchToPrevInputMethod,
         ShowInputMethodPicker,
         ShowMediaPanel,
+        ShowStickersPanel,
         ShowClipboardPanel,
         ShowTextEditPanel,
         ShowWritingAssistPanel,

@@ -349,4 +349,43 @@ class StickerEngineTest : FunSpec({
             dir.deleteRecursively()
         }
     }
+
+    test("ImeUiMode.STICKERS round-trips cleanly through ImeStateFlags") {
+        val flags = dev.patrickgold.florisboard.ime.keyboard3.ImeStateFlags()
+            .withImeUiMode(dev.patrickgold.florisboard.ime.ImeUiMode.STICKERS)
+        flags.imeUiMode shouldBe dev.patrickgold.florisboard.ime.ImeUiMode.STICKERS
+    }
+
+    test("QuickActionArrangement puts ShowStickersPanel first and upgrades legacy JSON without overriding user-hidden placement") {
+        val stickersAction = dev.patrickgold.florisboard.ime.smartbar.quickaction.QuickAction.InsertK3Descriptor(
+            dev.patrickgold.florisboard.ime.keyboard3.ImeActions.ShowStickersPanel,
+        )
+        val mediaAction = dev.patrickgold.florisboard.ime.smartbar.quickaction.QuickAction.InsertK3Descriptor(
+            dev.patrickgold.florisboard.ime.keyboard3.ImeActions.ShowMediaPanel,
+        )
+        val defaultArrangement = dev.patrickgold.florisboard.ime.smartbar.quickaction.QuickActionArrangement.Default
+        defaultArrangement.dynamicActions.first() shouldBe stickersAction
+
+        // Legacy saved arrangement without ShowStickersPanel gets it prepended automatically
+        val legacy = dev.patrickgold.florisboard.ime.smartbar.quickaction.QuickActionArrangement(
+            stickyAction = null,
+            dynamicActions = listOf(mediaAction),
+            hiddenActions = emptyList(),
+        )
+        val legacyJson = dev.patrickgold.florisboard.ime.smartbar.quickaction.QuickActionArrangement.Serializer.serialize(legacy)
+        val upgraded = dev.patrickgold.florisboard.ime.smartbar.quickaction.QuickActionArrangement.Serializer.deserialize(legacyJson)
+        upgraded.dynamicActions.first() shouldBe stickersAction
+        upgraded.dynamicActions shouldContain mediaAction
+
+        // User intentionally hiding ShowStickersPanel keeps it hidden
+        val userHidden = dev.patrickgold.florisboard.ime.smartbar.quickaction.QuickActionArrangement(
+            stickyAction = null,
+            dynamicActions = listOf(mediaAction),
+            hiddenActions = listOf(stickersAction),
+        )
+        val hiddenJson = dev.patrickgold.florisboard.ime.smartbar.quickaction.QuickActionArrangement.Serializer.serialize(userHidden)
+        val reloadedHidden = dev.patrickgold.florisboard.ime.smartbar.quickaction.QuickActionArrangement.Serializer.deserialize(hiddenJson)
+        reloadedHidden.hiddenActions shouldContain stickersAction
+        reloadedHidden.dynamicActions.shouldNotContain(stickersAction)
+    }
 })

@@ -286,6 +286,30 @@ class StickerPackStore internal constructor(
         }
     }
 
+    suspend fun saveRawStickerToSavedPack(
+        bytes: ByteArray,
+        originalName: String = "sticker",
+        label: String = "",
+        keywords: List<String> = emptyList(),
+    ): StickerItem? {
+        ensureLoaded()
+        val existingPack = _libraryState.value.customPacks.firstOrNull {
+            it.source == "online" && it.name.equals("Guardados", ignoreCase = true)
+        }
+        val targetPack = existingPack ?: createPack(
+            name = "Guardados",
+            icon = "⭐",
+            source = "online",
+        )
+        return importRawStickerBytes(
+            packId = targetPack.id,
+            bytes = bytes,
+            originalName = originalName,
+            label = label,
+            keywords = keywords,
+        )
+    }
+
     suspend fun importStickerArchiveZip(
         inputStream: InputStream,
         defaultPackName: String = "Pack importado",
@@ -307,12 +331,13 @@ class StickerPackStore internal constructor(
                         }
                         try {
                             val rawName = entry.name ?: continue
-                            if (entry.isDirectory || !isSafeZipEntryName(rawName)) {
+                            val normalizedName = rawName.removePrefix("/")
+                            if (entry.isDirectory || !isSafeZipEntryName(normalizedName)) {
                                 continue
                             }
-                            val baseName = rawName.substringAfterLast('/')
+                            val baseName = normalizedName.substringAfterLast('/')
                             val lowerBase = baseName.lowercase(Locale.ROOT)
-                            if (baseName.startsWith(".") || rawName.contains("__MACOSX/", ignoreCase = true)) {
+                            if (baseName.startsWith(".") || normalizedName.contains("__MACOSX/", ignoreCase = true)) {
                                 continue
                             }
                             if (lowerBase == "title.txt" && discoveredTitle == null) {

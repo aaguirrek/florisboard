@@ -27,3 +27,8 @@
 
 # @Serializable and @Polymorphic are used at runtime for polymorphic serialization.
 -keepattributes RuntimeVisibleAnnotations,AnnotationDefault
+
+# Keep Compose compiler stability fields so R8 never strips $stable referenced by composable callers.
+-keepclassmembers class * {
+    public static final int $stable;
+}

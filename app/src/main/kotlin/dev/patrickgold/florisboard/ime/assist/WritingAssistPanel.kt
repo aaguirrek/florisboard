@@ -276,7 +276,7 @@ fun WritingAssistPanel(
             composeError = if (isIncognito) {
                 "El redactor requiere desactivar el modo incógnito."
             } else {
-                "Falta configurar la clave de Gemini."
+                "Cortana no está configurada."
             }
             return
         }
@@ -405,9 +405,9 @@ fun WritingAssistPanel(
         !hasGeminiKey -> "Local"
         activeTab == AssistTab.STYLE_GRAMMAR && rewriteResult != null && !rewriteResult!!.usedAi -> "Offline"
         activeTab == AssistTab.TRANSLATE && translationOutput != null && !translationOutput!!.usedAi -> "Estándar"
-        else -> "Gemini"
+        else -> "Cortana"
     }
-    val statusColor = if (statusLabel == "Gemini") accent else secondaryText
+    val statusColor = if (statusLabel == "Cortana") accent else secondaryText
 
     SnyggColumn(
         elementName = FlorisImeUi.Media.elementName,
@@ -469,7 +469,7 @@ fun WritingAssistPanel(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier.padding(end = 6.dp),
             ) {
-                if (statusLabel == "Gemini") {
+                if (statusLabel == "Cortana") {
                     Icon(
                         imageVector = Icons.Default.AutoAwesome,
                         contentDescription = null,
@@ -532,7 +532,7 @@ fun WritingAssistPanel(
                     ) {
                         val previewText = when {
                             activeSourceText.isBlank() -> "Escribe o selecciona texto para corregir ortografía o cambiar el estilo."
-                            isRewriting -> "Procesando con Gemini..."
+                            isRewriting -> "Procesando con Cortana..."
                             else -> rewriteResult?.rewritten.orEmpty()
                         }
                         Text(
@@ -674,7 +674,7 @@ fun WritingAssistPanel(
                     ) {
                         val previewText = when {
                             activeSourceText.isBlank() -> "Escribe o selecciona texto para traducir."
-                            isTranslating -> "Traduciendo con Gemini..."
+                            isTranslating -> "Traduciendo con Cortana..."
                             else -> translationOutput?.translatedText.orEmpty()
                         }
                         Text(
@@ -794,10 +794,10 @@ fun WritingAssistPanel(
                             .padding(8.dp),
                     ) {
                         val message = when {
-                            isComposing -> "Redactando con Gemini..."
+                            isComposing -> "Redactando con Cortana..."
                             composeError != null -> composeError!!
                             composeResult != null -> composeResult!!.rewritten
-                            isIncognito -> "Desactiva el modo incógnito para redactar con Gemini."
+                            isIncognito -> "Desactiva el modo incógnito para redactar con Cortana."
                             else -> "Toca Generar para crear el mensaje según tu idea, tono y extensión."
                         }
                         Text(

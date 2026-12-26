@@ -567,8 +567,13 @@ class ImeController(
                     )
                 }
                 ImeActions.ShowClipboardPanel -> {
+                    val nextMode = if (state.flags.imeUiMode == ImeUiMode.CLIPBOARD) {
+                        ImeUiMode.TEXT
+                    } else {
+                        ImeUiMode.CLIPBOARD
+                    }
                     state = state.copy(
-                        flags = state.flags.withImeUiMode(ImeUiMode.CLIPBOARD),
+                        flags = state.flags.withImeUiMode(nextMode),
                     )
                 }
                 ImeActions.ShowTextEditPanel -> {

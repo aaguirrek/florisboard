@@ -134,7 +134,7 @@ open class ImeEditor(
         val ic = ic.get() ?: return false
         val uri = item.uri ?: return false
         val mimeTypes = item.mimeTypes
-        val id = ContentUris.parseId(uri)
+        val id = runCatching { ContentUris.parseId(uri) }.getOrNull() ?: return false
         val appContext = FlorisApplication.getHack() // TODO this is a hack
         val file = ClipboardFileStorage.getFileForId(appContext, id)
         if (!file.exists()) return false

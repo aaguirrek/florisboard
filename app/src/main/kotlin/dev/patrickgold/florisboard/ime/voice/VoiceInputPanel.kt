@@ -197,7 +197,7 @@ fun VoiceInputPanel(
                     )
                     Spacer(modifier = Modifier.width(3.dp))
                     Text(
-                        text = "Gemini",
+                        text = "Cortana",
                         color = accent,
                         fontSize = 10.sp,
                         fontWeight = FontWeight.SemiBold,
@@ -263,14 +263,14 @@ fun VoiceInputPanel(
                         if (state.usingGemini) {
                             val mins = state.elapsedSeconds / 60
                             val secs = state.elapsedSeconds % 60
-                            "Escuchando (Gemini) · $mins:${secs.toString().padStart(2, '0')}"
+                            "Escuchando (Cortana) · $mins:${secs.toString().padStart(2, '0')}"
                         } else {
                             state.partialText.ifBlank { "Escuchando..." }
                         }
                     }
                     is VoiceInputState.Processing -> {
                         if (state.usingGemini) {
-                            "Transcribiendo con Gemini..."
+                            "Transcribiendo con Cortana..."
                         } else {
                             state.partialText.ifBlank { "Procesando audio..." }
                         }

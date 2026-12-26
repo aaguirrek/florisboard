@@ -360,7 +360,7 @@ class StickerEngineTest : FunSpec({
         gifsFlags.imeUiMode shouldBe dev.patrickgold.florisboard.ime.ImeUiMode.GIFS
     }
 
-    test("QuickActionArrangement puts Samsung-style IA, Stickers, GIF, Clipboard first with sticky Mic and upgrades legacy arrangements") {
+    test("QuickActionArrangement puts IA, Clipboard, Stickers, GIF first with sticky Mic and upgrades legacy arrangements") {
         val aiAction = dev.patrickgold.florisboard.ime.smartbar.quickaction.QuickAction.InsertK3Descriptor(
             dev.patrickgold.florisboard.ime.keyboard3.ImeActions.ShowWritingAssistPanel,
         )
@@ -385,22 +385,22 @@ class StickerEngineTest : FunSpec({
         val defaultArrangement = dev.patrickgold.florisboard.ime.smartbar.quickaction.QuickActionArrangement.Default
         defaultArrangement.stickyAction shouldBe micAction
         defaultArrangement.dynamicActions[0] shouldBe aiAction
-        defaultArrangement.dynamicActions[1] shouldBe stickersAction
-        defaultArrangement.dynamicActions[2] shouldBe gifsAction
-        defaultArrangement.dynamicActions[3] shouldBe clipboardAction
+        defaultArrangement.dynamicActions[1] shouldBe clipboardAction
+        defaultArrangement.dynamicActions[2] shouldBe stickersAction
+        defaultArrangement.dynamicActions[3] shouldBe gifsAction
 
-        // One-time Samsung migration promotes primary 4 actions, pins Mic sticky, and retains prior sticky/other tools
-        val beta09Saved = dev.patrickgold.florisboard.ime.smartbar.quickaction.QuickActionArrangement(
+        // Version 2 migration promotes IA, Clipboard, Stickers, GIF, pins Mic sticky, and retains prior sticky/other tools
+        val beta10Saved = dev.patrickgold.florisboard.ime.smartbar.quickaction.QuickActionArrangement(
             stickyAction = settingsAction,
-            dynamicActions = listOf(stickersAction, gifsAction, mediaAction, clipboardAction),
-            hiddenActions = listOf(aiAction),
+            dynamicActions = listOf(aiAction, stickersAction, gifsAction, mediaAction, clipboardAction),
+            hiddenActions = emptyList(),
         )
-        val samsungUpgraded = beta09Saved.applySamsungToolbarOrder()
-        samsungUpgraded.stickyAction shouldBe micAction
-        samsungUpgraded.dynamicActions.take(4) shouldBe listOf(aiAction, stickersAction, gifsAction, clipboardAction)
-        samsungUpgraded.dynamicActions shouldContain settingsAction
-        samsungUpgraded.dynamicActions shouldContain mediaAction
-        samsungUpgraded.hiddenActions.shouldNotContain(aiAction)
+        val upgradedOrder = beta10Saved.applySamsungToolbarOrder()
+        upgradedOrder.stickyAction shouldBe micAction
+        upgradedOrder.dynamicActions.take(4) shouldBe listOf(aiAction, clipboardAction, stickersAction, gifsAction)
+        upgradedOrder.dynamicActions shouldContain settingsAction
+        upgradedOrder.dynamicActions shouldContain mediaAction
+        upgradedOrder.hiddenActions.shouldNotContain(clipboardAction)
 
         // Legacy saved arrangement without ShowStickersPanel/ShowGifsPanel gets both prepended
         val legacy = dev.patrickgold.florisboard.ime.smartbar.quickaction.QuickActionArrangement(
@@ -426,5 +426,54 @@ class StickerEngineTest : FunSpec({
         reloadedHidden.hiddenActions shouldContain gifsAction
         reloadedHidden.dynamicActions.shouldNotContain(stickersAction)
         reloadedHidden.dynamicActions.shouldNotContain(gifsAction)
+    }
+
+    test("StickerCatalog preloads verified Pikachu WebP pack as first BuiltInPack") {
+        val firstPack = StickerCatalog.BuiltInPacks.first()
+        firstPack.id shouldBe "pikachu_builtin"
+        firstPack.name shouldBe "Pikachu"
+        firstPack.stickers.size shouldBe 59
+        val assetsRoot = File("src/main/assets")
+        firstPack.stickers.forEach { item ->
+            item.isBundledAsset.shouldBeTrue()
+            val path = item.assetPath!!
+            File(assetsRoot, path).let { f ->
+                f.isFile.shouldBeTrue()
+                (f.length() > 1000L).shouldBeTrue()
+            }
+        }
+        val hits = StickerCatalog.search("pikachu")
+        hits.size shouldBe 59
+    }
+
+    test("StickerPackStore imports real .wastickers archives with single leading slash and rejects traversal or double slash") {
+        val dir = createTempDir()
+        try {
+            val store = StickerPackStore(dir)
+            val zipOut = ByteArrayOutputStream()
+            ZipOutputStream(zipOut).use { zos ->
+                zos.putNextEntry(ZipEntry("/title.txt"))
+                zos.write("PIKACHU WS".toByteArray(Charsets.UTF_8))
+                zos.closeEntry()
+
+                zos.putNextEntry(ZipEntry("/../evil.webp"))
+                zos.write(makeStaticWebpBytes())
+                zos.closeEntry()
+
+                zos.putNextEntry(ZipEntry("//double.webp"))
+                zos.write(makeStaticWebpBytes())
+                zos.closeEntry()
+
+                zos.putNextEntry(ZipEntry("/1582702350.webp"))
+                zos.write(makeStaticWebpBytes())
+                zos.closeEntry()
+            }
+            val imported = store.importStickerArchiveZip(zipOut.toByteArray().inputStream())
+            imported.shouldNotBeNull()
+            imported.first.name shouldBe "PIKACHU WS"
+            imported.second shouldBe 1
+        } finally {
+            dir.deleteRecursively()
+        }
     }
 })

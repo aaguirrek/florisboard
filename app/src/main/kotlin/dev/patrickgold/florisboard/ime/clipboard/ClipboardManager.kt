@@ -91,6 +91,7 @@ class ClipboardManager(
     private val systemClipboardManager = context.systemService(AndroidClipboardManager::class)
 
     private val ioScope = CoroutineScope(Dispatchers.IO + SupervisorJob())
+    private val mainScope = CoroutineScope(Dispatchers.Main.immediate + SupervisorJob())
     private val cleanUpJob: Job
     private var clipHistoryDb: ClipboardHistoryDatabase? = null
     private val clipHistoryDao: ClipboardHistoryDao? get() = clipHistoryDb?.clipboardItemDao()
@@ -374,12 +375,10 @@ class ClipboardManager(
 
     fun pasteItem(item: ClipboardItem) {
         val imeController = appContext.imeController
-        // TODO this asks for a deadlock from ImeController update scope
-        imeController.updateStateBlocking {
-            emitClipboardItem(item).also { result ->
-                if (!result) {
-                    // TODO we have no access to interactionController here
-                    //appContext.showShortToastSync("Failed to paste item.")
+        mainScope.launch {
+            runCatching {
+                imeController.updateState {
+                    emitClipboardItem(item)
                 }
             }
         }
@@ -406,5 +405,6 @@ class ClipboardManager(
     override fun close() {
         systemClipboardManager.removePrimaryClipChangedListener(this)
         cleanUpJob.cancel()
+        mainScope.coroutineContext[Job]?.cancel()
     }
 }

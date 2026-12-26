@@ -99,9 +99,10 @@ import dev.patrickgold.florisboard.ime.smartbar.VerticalEnterTransition
 import dev.patrickgold.florisboard.ime.smartbar.VerticalExitTransition
 import dev.patrickgold.florisboard.ime.theme.FlorisImeUi
 import dev.patrickgold.florisboard.ime.theme.ImeUiAttrs
-import dev.patrickgold.florisboard.lib.observeAsTransformingState
+import androidx.compose.ui.platform.LocalConfiguration
 import dev.patrickgold.florisboard.lib.util.NetworkUtils
 import dev.patrickgold.jetpref.datastore.model.collectAsState
+import org.florisboard.lib.android.isOrientationPortrait
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import org.florisboard.lib.android.AndroidKeyguardManager
@@ -199,10 +200,12 @@ fun ClipboardInputLayout(
             SnyggIconButton(
                 elementName = FlorisImeUi.ClipboardHeaderButton.elementName,
                 onClick = {
-                    imeController.updateStateBlocking {
-                        state = state.copy(
-                            flags = state.flags.withImeUiMode(ImeUiMode.TEXT),
-                        )
+                    scope.launch {
+                        imeController.updateState {
+                            state = state.copy(
+                                flags = state.flags.withImeUiMode(ImeUiMode.TEXT),
+                            )
+                        }
                     }
                 },
                 modifier = sizeModifier,
@@ -307,40 +310,47 @@ fun ClipboardInputLayout(
             ),
         ) {
             if (item.type == ItemType.IMAGE || item.type == ItemType.VIDEO) {
-                val uri = item.uri!!
-                var errorMessage: String? by remember(uri) { mutableStateOf(null) }
-
-                val itemType = item.type.name.lowercase()
-                val isVideo = item.type == ItemType.VIDEO
-
-                val errorText = errorMessage
-                if (errorText == null) {
-                    AsyncImage(
-                        model = rememberImageRequest(uri, useFirstFrame = isVideo),
-                        contentDescription = "Clipboard media item with type $itemType",
-                        onError = { state ->
-                            errorMessage = state.result.throwable.message
-                                ?: "Unable to load $itemType at $uri"
-                        },
-                        modifier = Modifier.fillMaxWidth(),
-                        contentScale = ContentScale.FillWidth,
-                    )
-                    if (isVideo) {
-                        Icon(
-                            modifier = Modifier
-                                .align(Alignment.TopEnd)
-                                .padding(top = 4.dp, end = 4.dp)
-                                .background(Color.White, CircleShape),
-                            imageVector = Icons.Default.Videocam,
-                            contentDescription = "Videocam Icon",
-                            tint = Color.Black,
-                        )
-                    }
-                } else {
+                val uri = item.uri
+                if (uri == null) {
                     SnyggText(
                         modifier = Modifier.fillMaxWidth(),
-                        text = errorText,
+                        text = item.stringRepresentation(),
                     )
+                } else {
+                    var errorMessage: String? by remember(uri) { mutableStateOf(null) }
+
+                    val itemType = item.type.name.lowercase()
+                    val isVideo = item.type == ItemType.VIDEO
+
+                    val errorText = errorMessage
+                    if (errorText == null) {
+                        AsyncImage(
+                            model = rememberImageRequest(uri, useFirstFrame = isVideo),
+                            contentDescription = "Clipboard media item with type $itemType",
+                            onError = { state ->
+                                errorMessage = state.result.throwable.message
+                                    ?: "Unable to load $itemType at $uri"
+                            },
+                            modifier = Modifier.fillMaxWidth(),
+                            contentScale = ContentScale.FillWidth,
+                        )
+                        if (isVideo) {
+                            Icon(
+                                modifier = Modifier
+                                    .align(Alignment.TopEnd)
+                                    .padding(top = 4.dp, end = 4.dp)
+                                    .background(Color.White, CircleShape),
+                                imageVector = Icons.Default.Videocam,
+                                contentDescription = "Videocam Icon",
+                                tint = Color.Black,
+                            )
+                        }
+                    } else {
+                        SnyggText(
+                            modifier = Modifier.fillMaxWidth(),
+                            text = errorText,
+                        )
+                    }
                 }
             } else {
                 val text = item.stringRepresentation()
@@ -367,14 +377,15 @@ fun ClipboardInputLayout(
             modifier = Modifier.fillMaxSize(),
         ) {
             val historyAlpha by animateFloatAsState(targetValue = if (isPopupSurfaceActive()) 0.12f else 1f)
-            val staggeredGridCells by prefs.clipboard.historyNumGridColumns()
-                .observeAsTransformingState { numGridColumns ->
-                    if (numGridColumns == CLIPBOARD_HISTORY_NUM_GRID_COLUMNS_AUTO) {
-                        StaggeredGridCells.Adaptive(160.dp)
-                    } else {
-                        StaggeredGridCells.Fixed(numGridColumns)
-                    }
+            val isPortrait = LocalConfiguration.current.isOrientationPortrait()
+            val numGridColumns by prefs.clipboard.historyNumGridColumns(isPortrait).collectAsState()
+            val staggeredGridCells = remember(numGridColumns) {
+                if (numGridColumns <= CLIPBOARD_HISTORY_NUM_GRID_COLUMNS_AUTO) {
+                    StaggeredGridCells.Adaptive(160.dp)
+                } else {
+                    StaggeredGridCells.Fixed(numGridColumns)
                 }
+            }
 
             fun LazyStaggeredGridScope.clipboardItems(
                 items: List<ClipboardItem>,
@@ -385,7 +396,7 @@ fun ClipboardInputLayout(
                     item(key, span = StaggeredGridItemSpan.FullLine) {
                         ClipCategoryTitle(text = stringRes(title))
                     }
-                    items(items) { item ->
+                    items(items, key = { "${key}_${it.id}_${it.creationTimestampMs}" }) { item ->
                         ClipItemView(
                             elementName = FlorisImeUi.ClipboardItem.elementName,
                             item = item,
@@ -482,7 +493,8 @@ fun ClipboardInputLayout(
                 }
             }
 
-            if (popupItem != null) {
+            val currentPopup = popupItem
+            if (currentPopup != null) {
                 SnyggRow(
                     modifier = Modifier
                         .fillMaxSize()
@@ -498,14 +510,14 @@ fun ClipboardInputLayout(
                             modifier = Modifier
                                 .widthIn(max = ItemWidth)
                                 .weight(1f, fill = false),
-                            item = popupItem!!,
+                            item = currentPopup,
                             contentScrollInsteadOfClip = true,
                         )
                         SnyggBox(FlorisImeUi.ClipboardItemTimestamp.elementName) {
                             val formatter = LocalLocalizedDateTimeFormatter.current
                             SnyggText(
                                 modifier = Modifier.fillMaxWidth(),
-                                text = formatter.format(Instant.ofEpochMilli(popupItem!!.creationTimestampMs)),
+                                text = formatter.format(Instant.ofEpochMilli(currentPopup.creationTimestampMs)),
                             )
                         }
                     }
@@ -513,16 +525,16 @@ fun ClipboardInputLayout(
                         SnyggColumn(FlorisImeUi.ClipboardItemActions.elementName) {
                             PopupAction(
                                 icon = Icons.Outlined.PushPin,
-                                text = stringRes(if (popupItem!!.isPinned) {
+                                text = stringRes(if (currentPopup.isPinned) {
                                     R.string.clip__unpin_item
                                 } else {
                                     R.string.clip__pin_item
                                 }),
                             ) {
-                                if (popupItem!!.isPinned) {
-                                    clipboardManager.unpinClip(popupItem!!)
+                                if (currentPopup.isPinned) {
+                                    clipboardManager.unpinClip(currentPopup)
                                 } else {
-                                    clipboardManager.pinClip(popupItem!!)
+                                    clipboardManager.pinClip(currentPopup)
                                 }
                                 popupItem = null
                             }
@@ -530,14 +542,14 @@ fun ClipboardInputLayout(
                                 icon = Icons.Default.Delete,
                                 text = stringRes(R.string.clip__delete_item),
                             ) {
-                                clipboardManager.deleteClip(popupItem!!, onlyIfUnpinned = false)
+                                clipboardManager.deleteClip(currentPopup, onlyIfUnpinned = false)
                                 popupItem = null
                             }
                             PopupAction(
                                 icon = Icons.Outlined.ContentPasteGo,
                                 text = stringRes(R.string.clip__paste_item),
                             ) {
-                                clipboardManager.pasteItem(popupItem!!)
+                                clipboardManager.pasteItem(currentPopup)
                                 popupItem = null
                             }
                         }

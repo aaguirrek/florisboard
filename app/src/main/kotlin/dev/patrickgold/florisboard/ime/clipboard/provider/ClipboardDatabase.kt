@@ -214,10 +214,15 @@ data class ClipboardItem(
     fun toClipData(context: Context): ClipData {
         return when (type) {
             ItemType.TEXT -> {
-                ClipData.newPlainText(FLORIS_CLIP_LABEL, text)
+                ClipData.newPlainText(FLORIS_CLIP_LABEL, text ?: "")
             }
             ItemType.IMAGE, ItemType.VIDEO -> {
-                ClipData.newUri(context.contentResolver, FLORIS_CLIP_LABEL, uri)
+                val targetUri = uri
+                if (targetUri != null) {
+                    ClipData.newUri(context.contentResolver, FLORIS_CLIP_LABEL, targetUri)
+                } else {
+                    ClipData.newPlainText(FLORIS_CLIP_LABEL, text ?: "")
+                }
             }
         }
     }
@@ -227,7 +232,8 @@ data class ClipboardItem(
      */
     fun close(context: Context) {
         if (type == ItemType.IMAGE) {
-            tryOrNull { context.contentResolver.delete(this.uri!!, null, null) }
+            val targetUri = this.uri ?: return
+            tryOrNull { context.contentResolver.delete(targetUri, null, null) }
         }
     }
 
@@ -247,12 +253,12 @@ data class ClipboardItem(
 class Converters {
     @TypeConverter
     fun uriFromString(value: String?): Uri? {
-        return value?.toUri()
+        return value?.takeIf { it.isNotBlank() && it != "null" }?.toUri()
     }
 
     @TypeConverter
-    fun stringFromUri(value: Uri?): String {
-        return value.toString()
+    fun stringFromUri(value: Uri?): String? {
+        return value?.toString()
     }
 
     @TypeConverter

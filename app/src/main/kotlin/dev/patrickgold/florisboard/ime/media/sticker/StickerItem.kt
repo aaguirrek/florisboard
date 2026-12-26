@@ -28,12 +28,16 @@ data class StickerItem(
     val accentHex: Long,
     val keywords: List<String> = emptyList(),
     val filePath: String? = null,
+    val assetPath: String? = null,
     val mimeType: String = "image/webp",
     val isAnimated: Boolean = false,
     val createdAtMs: Long = 0L,
 ) {
     val isCustomFile: Boolean
         get() = !filePath.isNullOrBlank()
+
+    val isBundledAsset: Boolean
+        get() = !assetPath.isNullOrBlank()
 }
 
 @Serializable

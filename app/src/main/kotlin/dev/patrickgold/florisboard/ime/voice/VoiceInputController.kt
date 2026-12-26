@@ -289,7 +289,7 @@ class VoiceInputController(
                     }
                     is AudioTranscriptionResult.Unavailable -> {
                         _state.value = VoiceInputState.Error(
-                            "No se pudo transcribir con Gemini. Revisa tu conexión o usa el IME del sistema.",
+                            "No se pudo transcribir con Cortana. Revisa tu conexión o usa el IME del sistema.",
                         )
                     }
                 }

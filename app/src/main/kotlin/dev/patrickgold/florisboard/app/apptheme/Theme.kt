@@ -17,34 +17,112 @@
 package dev.patrickgold.florisboard.app.apptheme
 
 import android.app.Activity
+import android.content.Context
+import android.content.ContextWrapper
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.core.view.WindowCompat
 import com.materialkolor.PaletteStyle
 import com.materialkolor.dynamiccolor.ColorSpec
 import dev.patrickgold.florisboard.app.AppTheme
 import dev.patrickgold.florisboard.app.FlorisPreferenceStore
+import dev.patrickgold.florisboard.ime.theme.WpLauncherThemeState
+import dev.patrickgold.florisboard.inferFlorisApplication
 import dev.patrickgold.jetpref.datastore.model.collectAsState
 import org.florisboard.lib.snygg.color.neutralDynamicColorScheme
 import org.florisboard.lib.snygg.color.systemAccentOrDefault
 
 private val Wp81CobaltAccent = Color(0xFF0050EF)
 
+internal fun resolveAppDarkTheme(
+    theme: AppTheme,
+    systemIsDark: Boolean,
+    syncWithWpLauncher: Boolean,
+    wpTheme: WpLauncherThemeState?,
+): Boolean {
+    if (syncWithWpLauncher && wpTheme != null) {
+        return wpTheme.isDarkTheme
+    }
+    return theme.isDark || theme.isAuto && systemIsDark
+}
+
+internal fun resolveAppAccentColor(
+    userAccent: Color,
+    systemAccent: Color,
+    syncWithWpLauncher: Boolean,
+    wpTheme: WpLauncherThemeState?,
+): Color {
+    if (syncWithWpLauncher && wpTheme != null) {
+        return wpTheme.accentColor
+    }
+    return if (userAccent == Color.Unspecified) Wp81CobaltAccent else systemAccent
+}
+
+private tailrec fun Context.findActivity(): Activity? {
+    return when (this) {
+        is Activity -> this
+        is ContextWrapper -> baseContext?.findActivity()
+        else -> null
+    }
+}
+
+@Composable
+private fun rememberSyncedWpThemeState(): WpLauncherThemeState? {
+    val view = LocalView.current
+    if (view.isInEditMode) return null
+    val context = LocalContext.current
+    val wpStateFlow = remember(context) {
+        runCatching { context.inferFlorisApplication().themeController.wpLauncherThemeState }.getOrNull()
+    }
+    val wpTheme by wpStateFlow?.collectAsState() ?: remember { mutableStateOf(null) }
+    return wpTheme
+}
+
 @Composable
 fun getColorScheme(
     theme: AppTheme,
 ): ColorScheme {
     val prefs by FlorisPreferenceStore
+    val syncWithWpLauncher by prefs.theme.syncWithWpLauncher.collectAsState()
+    val wpTheme = rememberSyncedWpThemeState()
+    return getColorScheme(
+        theme = theme,
+        syncWithWpLauncher = syncWithWpLauncher,
+        wpThemeOverride = wpTheme,
+    )
+}
+
+@Composable
+fun getColorScheme(
+    theme: AppTheme,
+    syncWithWpLauncher: Boolean,
+    wpThemeOverride: WpLauncherThemeState?,
+): ColorScheme {
+    val prefs by FlorisPreferenceStore
     val accentColor by prefs.other.accentColor.collectAsState()
     val rawAccent = systemAccentOrDefault(accentColor)
-    val wpAccent = if (accentColor == Color.Unspecified) Wp81CobaltAccent else rawAccent
-    val isDark = theme.isDark || theme.isAuto && isSystemInDarkTheme()
+    val wpAccent = resolveAppAccentColor(
+        userAccent = accentColor,
+        systemAccent = rawAccent,
+        syncWithWpLauncher = syncWithWpLauncher,
+        wpTheme = wpThemeOverride,
+    )
+    val isDark = resolveAppDarkTheme(
+        theme = theme,
+        systemIsDark = isSystemInDarkTheme(),
+        syncWithWpLauncher = syncWithWpLauncher,
+        wpTheme = wpThemeOverride,
+    )
     val canvas = if (isDark) Color.Black else Color.White
     val onCanvas = if (isDark) Color.White else Color.Black
     val mutedText = if (isDark) Color(0xFF9E9E9E) else Color(0xFF666666)
@@ -93,14 +171,28 @@ fun FlorisAppTheme(
     theme: AppTheme,
     content: @Composable () -> Unit,
 ) {
-    val colorScheme = getColorScheme(theme = theme)
-
-    val darkTheme = theme.isDark || theme.isAuto && isSystemInDarkTheme()
+    val prefs by FlorisPreferenceStore
+    val syncWithWpLauncher by prefs.theme.syncWithWpLauncher.collectAsState()
+    val wpTheme = rememberSyncedWpThemeState()
+    val colorScheme = getColorScheme(
+        theme = theme,
+        syncWithWpLauncher = syncWithWpLauncher,
+        wpThemeOverride = wpTheme,
+    )
+    val darkTheme = resolveAppDarkTheme(
+        theme = theme,
+        systemIsDark = isSystemInDarkTheme(),
+        syncWithWpLauncher = syncWithWpLauncher,
+        wpTheme = wpTheme,
+    )
     val view = LocalView.current
     if (!view.isInEditMode) {
         SideEffect {
-            val window = (view.context as Activity).window
-            WindowCompat.getInsetsController(window, window.decorView).isAppearanceLightStatusBars = !darkTheme
+            val activity = view.context.findActivity() ?: return@SideEffect
+            val window = activity.window
+            val insetsController = WindowCompat.getInsetsController(window, window.decorView)
+            insetsController.isAppearanceLightStatusBars = !darkTheme
+            insetsController.isAppearanceLightNavigationBars = !darkTheme
         }
     }
 

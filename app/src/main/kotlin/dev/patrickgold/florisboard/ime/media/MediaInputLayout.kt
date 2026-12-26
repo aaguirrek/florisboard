@@ -37,7 +37,6 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.Text
@@ -55,6 +54,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.graphics.takeOrElse
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -78,6 +79,7 @@ import dev.patrickgold.florisboard.ime.media.gif.GifSearchClient
 import dev.patrickgold.florisboard.ime.media.sticker.StickerCatalog
 import dev.patrickgold.florisboard.ime.media.sticker.StickerItem
 import dev.patrickgold.florisboard.ime.media.sticker.StickerRenderer
+import dev.patrickgold.florisboard.ime.theme.LocalThemeController
 import dev.patrickgold.florisboard.ime.theme.FlorisImeUi
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -380,9 +382,9 @@ private fun StickersTabView(
                 val accentColor = Color(sticker.accentHex.toInt())
                 Box(
                     modifier = Modifier
-                        .clip(RoundedCornerShape(8.dp))
+                        .clip(RectangleShape)
                         .background(bgColor)
-                        .border(1.5.dp, accentColor, RoundedCornerShape(8.dp))
+                        .border(1.5.dp, accentColor, RectangleShape)
                         .clickable { onSelectSticker(sticker) }
                         .padding(vertical = 8.dp, horizontal = 4.dp),
                     contentAlignment = Alignment.Center,
@@ -395,7 +397,7 @@ private fun StickersTabView(
                         Spacer(modifier = Modifier.height(3.dp))
                         Box(
                             modifier = Modifier
-                                .clip(RoundedCornerShape(4.dp))
+                                .clip(RectangleShape)
                                 .background(accentColor)
                                 .padding(horizontal = 5.dp, vertical = 1.dp),
                         ) {
@@ -459,6 +461,9 @@ private fun GifsTabView(
             }
         }
 
+        val effectiveAccentColor by LocalThemeController.current.effectiveAccentColor.collectAsState()
+        val gifBorderColor = effectiveAccentColor.takeOrElse { Color(0xFF0050EF) }
+
         LazyVerticalGrid(
             columns = GridCells.Fixed(2),
             modifier = Modifier
@@ -472,9 +477,9 @@ private fun GifsTabView(
                 Box(
                     modifier = Modifier
                         .height(74.dp)
-                        .clip(RoundedCornerShape(8.dp))
+                        .clip(RectangleShape)
                         .background(Color(0xFF141822))
-                        .border(1.dp, Color(0xFF0050EF), RoundedCornerShape(8.dp))
+                        .border(1.dp, gifBorderColor, RectangleShape)
                         .clickable { onSelectGif(gif) },
                     contentAlignment = Alignment.Center,
                 ) {

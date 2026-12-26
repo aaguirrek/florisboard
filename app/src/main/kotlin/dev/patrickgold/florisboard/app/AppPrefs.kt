@@ -27,7 +27,6 @@ import dev.patrickgold.florisboard.ime.clipboard.ClipboardSyncBehavior
 import dev.patrickgold.florisboard.ime.core.DisplayLanguageNamesIn
 import dev.patrickgold.florisboard.ime.core.Subtype
 import dev.patrickgold.florisboard.ime.extension.ExtensionComponentName
-import dev.patrickgold.florisboard.ime.extension.extCoreTheme
 import dev.patrickgold.florisboard.ime.keyboard.IncognitoMode
 import dev.patrickgold.florisboard.ime.keyboard.SpaceBarMode
 import dev.patrickgold.florisboard.ime.keyboard3.ImeActions
@@ -664,18 +663,22 @@ abstract class FlorisPreferenceModel : PreferenceModel() {
 
     val theme = Theme()
     inner class Theme {
+        val syncWithWpLauncher = boolean(
+            key = "theme__sync_with_wp_launcher",
+            default = true,
+        )
         val mode = enum(
             key = "theme__mode",
             default = PreferredThemeMode.FOLLOW_SYSTEM,
         )
         val dayThemeId = custom(
             key = "theme__day_theme_id",
-            default = extCoreTheme("floris_day"),
+            default = ExtensionComponentName("io.github.supsm.wp_florisboard", "wp_light"),
             serializer = ExtensionComponentName.Serializer,
         )
         val nightThemeId = custom(
             key = "theme__night_theme_id",
-            default = extCoreTheme("floris_night"),
+            default = ExtensionComponentName("io.github.supsm.wp_florisboard", "wp_dark"),
             serializer = ExtensionComponentName.Serializer,
         )
         val accentColor = custom(

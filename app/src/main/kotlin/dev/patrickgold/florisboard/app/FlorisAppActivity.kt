@@ -144,6 +144,11 @@ class FlorisAppActivity : ComponentActivity() {
         }
     }
 
+    override fun onResume() {
+        super.onResume()
+        appContext.wpLauncherThemeSync.refreshIfNeeded()
+    }
+
     override fun onPause() {
         super.onPause()
 

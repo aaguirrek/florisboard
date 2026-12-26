@@ -25,10 +25,8 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.text.TextStyle
-import dev.patrickgold.florisboard.app.FlorisPreferenceStore
 import dev.patrickgold.florisboard.ime.keyboard3.LocalImeController
 import dev.patrickgold.florisboard.ime.window.LocalWindowController
-import dev.patrickgold.jetpref.datastore.model.collectAsState
 import org.florisboard.lib.snygg.ui.ProvideSnyggTheme
 import org.florisboard.lib.snygg.ui.rememberSnyggTheme
 
@@ -38,15 +36,24 @@ fun FlorisImeTheme(content: @Composable () -> Unit) {
     val themeController = LocalThemeController.current
     val windowController = LocalWindowController.current
 
-    val prefs by FlorisPreferenceStore
-    val accentColor by prefs.theme.accentColor.collectAsState()
-
+    val effectiveAccentColor by themeController.effectiveAccentColor.collectAsState()
     val activeTheme by themeController.effectiveTheme.collectAsState()
+
+    val effectiveStylesheet = remember(
+        activeTheme.stylesheet,
+        effectiveAccentColor,
+        activeTheme.config.isNightTheme,
+    ) {
+        activeTheme.stylesheet.withWpAccentOverride(
+            accentColor = effectiveAccentColor,
+            isNightTheme = activeTheme.config.isNightTheme,
+        )
+    }
 
     val assetResolver = remember(activeTheme) {
         FlorisAssetResolver(activeTheme)
     }
-    val snyggTheme = rememberSnyggTheme(activeTheme.stylesheet, assetResolver)
+    val snyggTheme = rememberSnyggTheme(effectiveStylesheet, assetResolver)
     val windowSpec by windowController.activeWindowSpec.collectAsState()
     val fontScale by remember { derivedStateOf { windowSpec.fontScale } }
 
@@ -66,7 +73,7 @@ fun FlorisImeTheme(content: @Composable () -> Unit) {
         ) {
             ProvideSnyggTheme(
                 snyggTheme = snyggTheme,
-                dynamicAccentColor = accentColor,
+                dynamicAccentColor = effectiveAccentColor,
                 fontSizeMultiplier = fontScale,
                 assetResolver = assetResolver,
                 rootAttributes = attributes,

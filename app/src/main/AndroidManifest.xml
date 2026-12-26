@@ -144,6 +144,33 @@
             </intent-filter>
         </activity>
 
+        <!-- Sticker Studio Activity (standalone & Share target for single/multiple images) -->
+        <activity
+            android:name="dev.patrickgold.florisboard.app.settings.media.StickerStudioActivity"
+            android:icon="@mipmap/floris_app_icon"
+            android:label="@string/sticker_studio__title"
+            android:launchMode="singleTop"
+            android:roundIcon="@mipmap/floris_app_icon_round"
+            android:windowSoftInputMode="adjustResize"
+            android:theme="@style/FlorisAppTheme"
+            android:exported="true">
+            <intent-filter android:label="@string/sticker_studio__share_label">
+                <action android:name="android.intent.action.SEND"/>
+                <category android:name="android.intent.category.DEFAULT"/>
+                <data android:mimeType="image/*"/>
+            </intent-filter>
+            <intent-filter android:label="@string/sticker_studio__share_label">
+                <action android:name="android.intent.action.SEND_MULTIPLE"/>
+                <category android:name="android.intent.category.DEFAULT"/>
+                <data android:mimeType="image/*"/>
+            </intent-filter>
+        </activity>
+
+        <meta-data
+            android:name="com.google.mlkit.vision.DEPENDENCIES"
+            android:value="subject_segmenter"/>
+
+
         <!-- Clipboard Media File Provider -->
         <provider
             android:name="dev.patrickgold.florisboard.ime.clipboard.provider.ClipboardMediaProvider"

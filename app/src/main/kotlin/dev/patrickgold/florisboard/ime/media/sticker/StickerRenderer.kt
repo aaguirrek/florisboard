@@ -18,6 +18,7 @@ package dev.patrickgold.florisboard.ime.media.sticker
 
 import android.content.Context
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
@@ -27,11 +28,12 @@ import java.io.File
 import java.io.FileOutputStream
 
 object StickerRenderer {
-    private const val STICKER_SIZE_PX = 512
+    private const val STICKER_SIZE_PX = StickerFormatUtils.STICKER_SIZE_PX
 
     fun renderToPngFile(context: Context, item: StickerItem): File {
         val dir = File(context.cacheDir, "media_share").apply { mkdirs() }
-        val outFile = File(dir, "sticker_${item.id}.png")
+        val safeId = item.id.replace(Regex("[^A-Za-z0-9_-]"), "_")
+        val outFile = File(dir, "sticker_$safeId.png")
         if (outFile.exists() && outFile.length() > 0L) {
             return outFile
         }
@@ -42,6 +44,67 @@ object StickerRenderer {
             bgHex = item.bgHex,
             accentHex = item.accentHex,
         )
+    }
+
+    fun renderToWebpFile(context: Context, item: StickerItem): File {
+        val dir = File(context.cacheDir, "media_share").apply { mkdirs() }
+        val safeId = item.id.replace(Regex("[^A-Za-z0-9_-]"), "_")
+        val outFile = File(dir, "sticker_$safeId.webp")
+        if (outFile.exists() && outFile.length() > 0L) {
+            return outFile
+        }
+        val bitmap = drawSharpStickerBitmap(
+            glyph = item.glyph,
+            badgeText = item.badgeText,
+            bgHex = item.bgHex,
+            accentHex = item.accentHex,
+        )
+        try {
+            StickerFormatUtils.encodeBitmapToWebpFile(bitmap, outFile)
+            StickerFormatUtils.trimCacheDirectory(dir)
+        } finally {
+            bitmap.recycle()
+        }
+        return outFile
+    }
+
+    fun ensurePngTwinForFile(context: Context, sourceFile: File, cacheKey: String): File? {
+        if (!sourceFile.exists() || sourceFile.length() <= 0L) return null
+        val dir = File(context.cacheDir, "media_share").apply { mkdirs() }
+        val safeKey = cacheKey.replace(Regex("[^A-Za-z0-9_-]"), "_").take(64).ifEmpty { "sticker" }
+        val outFile = File(dir, "twin_$safeKey.png")
+        if (outFile.exists() && outFile.length() > 0L && outFile.lastModified() >= sourceFile.lastModified()) {
+            return outFile
+        }
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeFile(sourceFile.absolutePath, bounds)
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+        var sample = 1
+        while (maxOf(bounds.outWidth / sample, bounds.outHeight / sample) > STICKER_SIZE_PX * 2) {
+            sample *= 2
+        }
+        val decodeOpts = BitmapFactory.Options().apply {
+            inSampleSize = sample
+            inPreferredConfig = Bitmap.Config.ARGB_8888
+        }
+        val decoded = BitmapFactory.decodeFile(sourceFile.absolutePath, decodeOpts) ?: return null
+        val maxSide = maxOf(decoded.width, decoded.height)
+        val scaled = if (maxSide > STICKER_SIZE_PX) {
+            val factor = STICKER_SIZE_PX.toFloat() / maxSide.toFloat()
+            val w = maxOf(1, (decoded.width * factor).toInt())
+            val h = maxOf(1, (decoded.height * factor).toInt())
+            Bitmap.createScaledBitmap(decoded, w, h, true)
+        } else {
+            decoded
+        }
+        return try {
+            val ok = StickerFormatUtils.encodeBitmapToPngFile(scaled, outFile)
+            StickerFormatUtils.trimCacheDirectory(dir)
+            if (ok) outFile else null
+        } finally {
+            if (scaled !== decoded) scaled.recycle()
+            decoded.recycle()
+        }
     }
 
     fun renderReactionPngFile(
@@ -65,6 +128,57 @@ object StickerRenderer {
             bgHex = bgHex,
             accentHex = accentHex,
         )
+    }
+
+    private fun drawSharpStickerBitmap(
+        glyph: String,
+        badgeText: String,
+        bgHex: Long,
+        accentHex: Long,
+    ): Bitmap {
+        val bitmap = Bitmap.createBitmap(STICKER_SIZE_PX, STICKER_SIZE_PX, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bitmap)
+        canvas.drawColor(Color.TRANSPARENT)
+
+        val pad = 20f
+        val cardRect = RectF(pad, pad, STICKER_SIZE_PX - pad, STICKER_SIZE_PX - pad)
+
+        val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = bgHex.toInt()
+            style = Paint.Style.FILL
+        }
+        canvas.drawRect(cardRect, bgPaint)
+
+        val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = accentHex.toInt()
+            style = Paint.Style.STROKE
+            strokeWidth = 10f
+        }
+        canvas.drawRect(cardRect, borderPaint)
+
+        val glyphPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            textSize = 212f
+            textAlign = Paint.Align.CENTER
+            color = Color.WHITE
+        }
+        canvas.drawText(glyph, STICKER_SIZE_PX / 2f, 274f, glyphPaint)
+
+        val pillRect = RectF(56f, 344f, STICKER_SIZE_PX - 56f, 444f)
+        val pillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = accentHex.toInt()
+            style = Paint.Style.FILL
+        }
+        canvas.drawRect(pillRect, pillPaint)
+
+        val labelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.WHITE
+            textSize = 52f
+            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+            textAlign = Paint.Align.CENTER
+        }
+        val textY = pillRect.centerY() - (labelPaint.descent() + labelPaint.ascent()) / 2f
+        canvas.drawText(badgeText, STICKER_SIZE_PX / 2f, textY, labelPaint)
+        return bitmap
     }
 
     private fun renderBitmapToFile(

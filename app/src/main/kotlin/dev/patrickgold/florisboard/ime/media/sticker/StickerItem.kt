@@ -27,7 +27,14 @@ data class StickerItem(
     val bgHex: Long,
     val accentHex: Long,
     val keywords: List<String> = emptyList(),
-)
+    val filePath: String? = null,
+    val mimeType: String = "image/webp",
+    val isAnimated: Boolean = false,
+    val createdAtMs: Long = 0L,
+) {
+    val isCustomFile: Boolean
+        get() = !filePath.isNullOrBlank()
+}
 
 @Serializable
 data class StickerPack(
@@ -35,4 +42,15 @@ data class StickerPack(
     val name: String,
     val icon: String,
     val stickers: List<StickerItem>,
+    val isCustom: Boolean = false,
+    val source: String = "builtin",
+    val createdAtMs: Long = 0L,
+)
+
+@Serializable
+data class StickerLibraryState(
+    val version: Int = 1,
+    val customPacks: List<StickerPack> = emptyList(),
+    val favoriteIds: List<String> = emptyList(),
+    val recentIds: List<String> = emptyList(),
 )

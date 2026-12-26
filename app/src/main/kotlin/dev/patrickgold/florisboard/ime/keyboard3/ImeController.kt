@@ -820,20 +820,44 @@ class ImeController(
             description: String,
             mimeType: String,
             fallbackText: String? = null,
+        ): Boolean = emitMediaFile(
+            file = file,
+            description = description,
+            mimeTypes = listOf(mimeType),
+            fallbackPngFile = null,
+            fallbackText = fallbackText,
+        )
+
+        fun emitMediaFile(
+            file: File,
+            description: String,
+            mimeTypes: List<String>,
+            fallbackPngFile: File? = null,
+            fallbackText: String? = null,
         ): Boolean {
-            if (file.exists()) {
-                val appContext = runCatching { FlorisApplication.getHack() }.getOrNull()
-                if (appContext != null) {
-                    val uri = runCatching {
-                        FileProvider.getUriForFile(
-                            appContext,
-                            "${BuildConfig.APPLICATION_ID}.provider.file",
-                            file,
-                        )
-                    }.getOrNull()
-                    if (uri != null && state.editor.commitMediaContent(uri, description, listOf(mimeType))) {
-                        return true
-                    }
+            val appContext = runCatching { FlorisApplication.getHack() }.getOrNull()
+            if (appContext != null && file.exists()) {
+                val uri = runCatching {
+                    FileProvider.getUriForFile(
+                        appContext,
+                        "${BuildConfig.APPLICATION_ID}.provider.file",
+                        file,
+                    )
+                }.getOrNull()
+                if (uri != null && state.editor.commitMediaContent(uri, description, mimeTypes)) {
+                    return true
+                }
+            }
+            if (appContext != null && fallbackPngFile != null && fallbackPngFile.exists()) {
+                val pngUri = runCatching {
+                    FileProvider.getUriForFile(
+                        appContext,
+                        "${BuildConfig.APPLICATION_ID}.provider.file",
+                        fallbackPngFile,
+                    )
+                }.getOrNull()
+                if (pngUri != null && state.editor.commitMediaContent(pngUri, description, listOf("image/png"))) {
+                    return true
                 }
             }
             if (!fallbackText.isNullOrEmpty()) {

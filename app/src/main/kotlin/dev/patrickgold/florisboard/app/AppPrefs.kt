@@ -614,6 +614,10 @@ abstract class FlorisPreferenceModel : PreferenceModel() {
             key = "smartbar__extended_actions_placement",
             default = ExtendedActionsPlacement.ABOVE_CANDIDATES,
         )
+        val samsungToolbarApplied = boolean(
+            key = "smartbar__samsung_toolbar_applied",
+            default = false,
+        )
     }
 
     val spelling = Spelling()

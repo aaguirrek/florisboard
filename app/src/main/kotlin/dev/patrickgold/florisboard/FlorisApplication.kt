@@ -171,6 +171,12 @@ class FlorisApplication : Application(), coil3.SingletonImageLoader.Factory {
                 datastoreName = NoBackupPreferenceModel.NAME,
             )
             Log.i("PREFS", resultNoBackupPrefs.toString())
+            val prefs by FlorisPreferenceStore
+            if (!prefs.smartbar.samsungToolbarApplied.get()) {
+                val current = prefs.smartbar.actionArrangement.get()
+                prefs.smartbar.actionArrangement.set(current.applySamsungToolbarOrder())
+                prefs.smartbar.samsungToolbarApplied.set(true)
+            }
             preferenceStoreLoaded.value = true
         }
         clipboardManager.value.initializeForContext(this)

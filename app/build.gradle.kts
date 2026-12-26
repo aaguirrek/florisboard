@@ -74,7 +74,8 @@ configure<ApplicationExtension> {
         buildConfigField("String", "BUILD_COMMIT_HASH", "\"${getGitCommitHash().get()}\"")
         buildConfigField("String", "FLADDONS_API_VERSION", "\"v~draft2\"")
         buildConfigField("String", "FLADDONS_STORE_URL", "\"beta.addons.florisboard.org\"")
-        buildConfigField("String", "GIPHY_API_KEY", "\"${escapeBuildConfigString(resolveGiphyApiKey())}\"")
+        buildConfigField("String", "GIPHY_API_KEY", "\"${escapeBuildConfigString(resolveSecretKey("GIPHY_API_KEY", "giphyApiKey"))}\"")
+        buildConfigField("String", "GEMINI_API_KEY", "\"${escapeBuildConfigString(resolveSecretKey("GEMINI_API_KEY", "geminiApiKey"))}\"")
 
         sourceSets {
             maybeCreate("main").apply {
@@ -247,16 +248,17 @@ fun getGitCommitHash(short: Boolean = false): Provider<String> {
     return execProvider.standardOutput.asText.map { it.trim() }
 }
 
-fun resolveGiphyApiKey(): String {
-    System.getenv("GIPHY_API_KEY")?.trim()?.takeIf { it.isNotEmpty() }?.let { return it }
-    providers.gradleProperty("giphyApiKey").orNull?.trim()?.takeIf { it.isNotEmpty() }?.let { return it }
+fun resolveSecretKey(envName: String, gradleProp: String): String {
+    System.getenv(envName)?.trim()?.takeIf { it.isNotEmpty() }?.let { return it }
+    providers.gradleProperty(gradleProp).orNull?.trim()?.takeIf { it.isNotEmpty() }?.let { return it }
+    val prefix = "$envName="
     for (fileName in listOf(".env", "local.properties")) {
         val candidate = rootProject.file(fileName)
         if (!candidate.exists()) continue
         candidate.useLines { lines ->
             for (raw in lines) {
                 val line = raw.trim()
-                if (line.isEmpty() || line.startsWith("#") || !line.startsWith("GIPHY_API_KEY=")) continue
+                if (line.isEmpty() || line.startsWith("#") || !line.startsWith(prefix)) continue
                 val value = line.substringAfter("=", "").trim().trim('"', '\'')
                 if (value.isNotEmpty()) return value
             }

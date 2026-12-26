@@ -23,7 +23,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
@@ -35,6 +34,7 @@ import dev.patrickgold.jetpref.datastore.model.collectAsState
 import org.florisboard.lib.snygg.ui.SnyggRow
 
 internal val ToggleOverflowPanelAction = QuickAction.InsertK3Descriptor(ImeActions.ToggleActionsOverflow)
+private const val MAX_PRIMARY_DYNAMIC_ACTIONS = 4
 
 @SuppressLint("UnusedBoxWithConstraintsScope")
 @Composable
@@ -50,33 +50,22 @@ fun QuickActionsRow(
     val actionArrangement by prefs.smartbar.actionArrangement.collectAsState()
     val sharedActionsExpanded by prefs.smartbar.sharedActionsExpanded.collectAsState()
 
-    val dynamicActions = remember(smartbarLayout, actionArrangement) {
-        if (smartbarLayout == SmartbarLayout.ACTIONS_ONLY && actionArrangement.stickyAction != null) {
-            buildList {
-                add(actionArrangement.stickyAction!!)
-                addAll(actionArrangement.dynamicActions)
-            }
-        } else {
-            actionArrangement.dynamicActions
-        }
-    }
+    val isActionsOnlyWithSticky = smartbarLayout == SmartbarLayout.ACTIONS_ONLY && actionArrangement.stickyAction != null
+    val dynamicActions = actionArrangement.dynamicActions
     val showOverflowAction = actionArrangement.stickyAction != null ||
         smartbarLayout != SmartbarLayout.SUGGESTIONS_ACTIONS_SHARED || !sharedActionsExpanded
 
     BoxWithConstraints(modifier = modifier.fillMaxSize()) {
         val width = constraints.maxWidth.toDp()
         val height = constraints.maxHeight.toDp()
-        val numActionsToShow = ((width / height).toInt() - (if (showOverflowAction) 1 else 0)).coerceAtLeast(0)
+        val reservedSlots = (if (showOverflowAction) 1 else 0) + (if (isActionsOnlyWithSticky) 1 else 0)
+        val numActionsToShow = ((width / height).toInt() - reservedSlots)
+            .coerceIn(0, MAX_PRIMARY_DYNAMIC_ACTIONS)
         val visibleActions = dynamicActions
             .subList(0, numActionsToShow.coerceAtMost(dynamicActions.size))
 
         SideEffect {
-            imeController.activeSmartbarVisibleDynamicActionsCount.value =
-                if (smartbarLayout == SmartbarLayout.ACTIONS_ONLY && actionArrangement.stickyAction != null) {
-                    numActionsToShow - 1
-                } else {
-                    numActionsToShow
-                }.coerceAtLeast(0)
+            imeController.activeSmartbarVisibleDynamicActionsCount.value = visibleActions.size
         }
 
         SnyggRow(
@@ -85,6 +74,9 @@ fun QuickActionsRow(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceEvenly,
         ) {
+            if (isActionsOnlyWithSticky && flipToggles) {
+                QuickActionButton(actionArrangement.stickyAction!!)
+            }
             if (showOverflowAction && flipToggles) {
                 QuickActionButton(ToggleOverflowPanelAction)
             }
@@ -93,6 +85,9 @@ fun QuickActionsRow(
             }
             if (showOverflowAction && !flipToggles) {
                 QuickActionButton(ToggleOverflowPanelAction)
+            }
+            if (isActionsOnlyWithSticky && !flipToggles) {
+                QuickActionButton(actionArrangement.stickyAction!!)
             }
         }
     }
